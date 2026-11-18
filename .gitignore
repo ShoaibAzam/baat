@@ -44,3 +44,13 @@ logs/
 .DS_Store
 Thumbs.db
 
+
+# Data: only the frozen reference set is committed
+data/raw/
+data/cache/
+*.csv
+!tests/fixtures/*.csv
+
+# Generated outputs
+output/
+.pytest_cache/
