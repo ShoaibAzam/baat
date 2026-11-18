@@ -13,13 +13,86 @@ Tags used below:
 
 Detailed in the README roadmap. In order:
 
-1. Full risk module (stop/target types incl. beyond the level, limit entries
-   at the level, trailing, daily loss limit, drawdown kill switch)
-2. Experiment runner (combinations, walk-forward, ranking vs random, experiment log)
-3. Edge search with the framework
-4. One evaluation on `holdout`
-5. Choose an exchange you can legitimately reach, then paper trading
-6. Live trading, small size, hard risk limits
+1. Experiment runner (combinations, walk-forward, ranking vs random, experiment log)
+2. Edge search with the framework
+3. One evaluation on `holdout`
+4. Choose an exchange you can legitimately reach, then paper trading
+5. Live trading, small size, hard risk limits
+
+---
+
+## 2026-11-18: Full risk module
+
+Risk management is now a separate, swappable piece: any strategy can be run
+with any combination of entry type, stop, target, trailing, breakeven, time
+exit and account limits.
+
+### Added
+- **`Risk`** options:
+  - entry: `market` or `limit` (an order resting at a strategy-supplied
+    price for `limit_bars` candles);
+  - stops: `AtrStop`, `LevelStop` (beyond the S/R level), `PercentStop`;
+  - targets: `AtrTarget`, `RMultipleTarget`, `LevelTarget` (before the next
+    level), or none;
+  - `trail_atr`, `breakeven_r`, `max_bars`, `min_reward_r`;
+  - account limits: `max_daily_loss` (close and pause for the UTC day) and
+    `max_drawdown` (kill switch);
+  - the old `Risk(stop_atr=, target_atr=)` form still works.
+- **Engine:**
+  - limit orders fill at their price (or a better open) as maker orders;
+  - on the fill candle only the stop is checked;
+  - a fill already past its stop is skipped;
+  - account limits are checked at each close;
+  - trailing, breakeven and time exits update after each close;
+  - new exit reasons: `moved_stop`, `time`, `daily_loss`, `kill_switch`;
+  - results list account-limit events.
+- **Strategies** can supply `*_entry_price`, `*_stop_level` and
+  `*_target_level`, plus a `default_risk`. All S/R library strategies now
+  carry their levels. New: `sr_limit_bounce` (limit order at the level) and
+  `sr_bounce_level_risk`.
+- **`backtest.py` options:** `--entry`, `--limit-bars`, `--stop`, `--target`,
+  `--trail-atr`, `--breakeven-r`, `--max-bars`, `--min-reward-r`,
+  `--daily-loss`, `--max-dd`. The strategy's own risk setup is used unless
+  overridden.
+- **Random benchmark:** with limit-entry setups it uses market entries
+  (random entries have no price).
+- 155 tests in total. Every rule has a hand-computed test, plus a
+  look-ahead check of a full simulation with all rules switched on.
+
+### Comparison (train split, 4 strategies x 4 risk setups x 2 timeframes, 30 random runs each)
+
+Risk setups:
+- **A:** ATR 1.5 stop, ATR 3 target.
+- **B:** stop 0.5 ATR beyond the level, target before the next level,
+  minimum reward 1.5R.
+- **C:** ATR 2 stop, trailing at 2 ATR, no target.
+- **D:** ATR 1.5 stop, 2R target, breakeven at 1R, 48-candle limit.
+
+The best and worst combinations:
+
+| TF | Strategy | Risk | Trades | Return | Max DD | Random median | Random runs as good or better |
+|---|---|---|---|---|---|---|---|
+| 4h | sr_bounce_obv | B | 53 | +3.3% | -22% | -3.5% | 20% |
+| 4h | sr_bounce_obv | D | 50 | +1.7% | -10% | -3.5% | 23% |
+| 1h | sr_limit_bounce | D | 148 | -20.5% | -24% | -25.4% | 30% |
+| 1h | sr_limit_bounce | A | 133 | -16.8% | -25% | -20.0% | 37% |
+| 1h | sr_bounce | B | 176 | -47.8% | -52% | -21.8% | 100% |
+| 1h | sr_limit_bounce | B | 290 | -49.8% | -61% | -31.3% | 100% |
+| 4h | sr_bounce | A | 66 | -19.0% | -22% | -2.5% | 100% |
+
+Buy-and-hold over the same period: +20.9%.
+
+- **Risk rules matter a lot.** The same strategy ranges from about -50% to
+  -17% (1h limit bounce) depending on the risk setup.
+- **Tight stops just beyond the level (B) are the worst on 1h.** Normal noise
+  takes them out (17-22% win rates), and tight stops mean bigger positions,
+  so fees eat more of each trade.
+- **Nothing clears a meaningful bar.** The best case still has 20% of random
+  runs doing as well. With 32 combinations tried, a best-of-32 at that level
+  is what luck alone would produce. This is why the experiment runner will
+  log every attempt and judge results with that in mind.
+- **The most consistent pattern is still negative:** plain S/R bounces on 4h
+  do worse than random under most risk setups, in line with the edge study.
 
 ---
 
