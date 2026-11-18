@@ -115,3 +115,19 @@ def compression(kind: str, **params) -> Condition:
     if kind not in COMPRESSION:
         raise ValueError(f"compression kind must be one of {list(COMPRESSION)}")
     return COMPRESSION[kind](**params)
+
+
+# --- chart patterns ------------------------------------------------------------------
+
+def pattern_signal(family: str, side: str = "long", k_atr: float = 3.0, only: str = "") -> Condition:
+    """True on the candle a chart pattern of ``family`` breaks out in ``side``'s direction.
+
+    Families: double, head_shoulders, spring, cup_handle, flag, converging.
+    """
+    col = f"{side}_signal"
+    return ind("pattern_signals", column=col, family=family, k_atr=k_atr, only=only) > 0.5
+
+
+def pattern_level(family: str, which: str, k_atr: float = 3.0, only: str = "") -> Feature:
+    """The pattern's stop or target level on its trigger candle: which = long_stop, long_target, ..."""
+    return ind("pattern_signals", column=which, family=family, k_atr=k_atr, only=only)

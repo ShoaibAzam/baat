@@ -43,3 +43,17 @@ def test_backtest_chart_builds():
     fig = backtest_chart(df, res, buy_hold=buy_and_hold(df, 10_000, costs), title="t")
     names = {t.name for t in fig.data}
     assert {"Strategy", "Buy and hold", "Entry (▲ long, ▼ short)"} <= names
+
+
+def test_pattern_gallery_page():
+    from baat.levels import zigzag
+    from baat.patterns import detect
+    from baat.viz import build_gallery, pattern_snapshot
+
+    df = make_candles(n=3000, freq="15min", seed=4)
+    found = detect(df, "converging", swings=zigzag(df, k_atr=2.0))
+    assert len(found) > 0
+    cards = [(f"id-{i}", pattern_snapshot(df, ev), "caption") for i, ev in enumerate(found.head(3).itertuples())]
+    page = build_gallery("Test gallery", {"triangles": cards})
+    assert page.count('class="card"') == len(cards)
+    assert "Download labels" in page and "localStorage" in page

@@ -58,3 +58,46 @@ def pattern_chart(df: pd.DataFrame, swings: pd.DataFrame, events: pd.DataFrame, 
                       template=template, height=800, hovermode="closest", xaxis_rangeslider_visible=False,
                       legend=dict(orientation="h", y=1.0, x=0, yanchor="bottom"), margin=dict(t=120))
     return fig
+
+
+def pattern_snapshot(df: pd.DataFrame, ev, after: int | None = None, template: str = "plotly_dark") -> go.Figure:
+    """A small zoomed chart of one detection, for visual review.
+
+    Shows the pattern's lines (cyan), its curve if any (gold, e.g. the cup),
+    key points, the trigger candle (triangle), and the stop (red dotted) and
+    measured-move target (green dotted) from the trigger onward, plus the
+    candles that followed so you can see what happened.
+    """
+    span = max(int(ev.signal_pos - ev.start_pos), 10)
+    after = after if after is not None else max(20, span // 2)
+    lo_pos = max(int(ev.start_pos) - max(5, span // 5), 0)
+    hi_pos = min(int(ev.signal_pos) + after, len(df) - 1)
+    w = df.iloc[lo_pos: hi_pos + 1]
+    ts = lambda p: df.index[min(max(int(p), 0), len(df) - 1)]
+    fig = go.Figure(go.Candlestick(
+        x=w.index, open=w["open"], high=w["high"], low=w["low"], close=w["close"],
+        increasing_line_color="#78909c", decreasing_line_color="#455a64",
+        increasing_fillcolor="#78909c", decreasing_fillcolor="#455a64", showlegend=False))
+    for (p0, y0), (p1, y1) in ev.lines or []:
+        fig.add_trace(go.Scatter(x=[ts(p0), ts(p1)], y=[y0, y1], mode="lines", showlegend=False,
+                                 line=dict(color="#4dd0e1", width=1.5), hoverinfo="skip"))
+    if ev.curve:
+        fig.add_trace(go.Scatter(x=[ts(p) for p, _ in ev.curve], y=[v for _, v in ev.curve], mode="lines",
+                                 showlegend=False, line=dict(color="#ffd54f", width=2), hoverinfo="skip"))
+    if ev.points:
+        fig.add_trace(go.Scatter(x=[ts(p) for p, _ in ev.points], y=[v for _, v in ev.points],
+                                 mode="markers", showlegend=False, marker=dict(color="white", size=6),
+                                 hoverinfo="skip"))
+    end = w.index[-1]
+    sig = ts(ev.signal_pos)
+    for level, color in [(ev.stop_level, MISS), (ev.target_level, HIT)]:
+        fig.add_trace(go.Scatter(x=[sig, end], y=[level, level], mode="lines", showlegend=False,
+                                 line=dict(color=color, width=1.2, dash="dot"), hoverinfo="skip"))
+    fig.add_trace(go.Scatter(
+        x=[sig], y=[df["close"].iloc[int(ev.signal_pos)]], mode="markers", showlegend=False,
+        marker=dict(symbol="triangle-up" if ev.direction > 0 else "triangle-down", size=13,
+                    color=HIT if ev.direction > 0 else MISS, line=dict(color="white", width=1)),
+        hovertext=f"trigger {sig:%Y-%m-%d %H:%M}", hoverinfo="text"))
+    fig.update_layout(template=template, height=320, margin=dict(l=40, r=10, t=10, b=25),
+                      xaxis_rangeslider_visible=False, showlegend=False)
+    return fig

@@ -11,14 +11,87 @@ Tags used below:
 
 ## Next up
 
-Detailed in the README roadmap. Data stays at the current 10 months of
-BTCUSDT for now.
+The owner's priority is building strategies now and validating them once more
+data is available. Data stays at the current 10 months of BTCUSDT for now.
 
-1. Follow up the 1m pattern finding: does the accuracy survive at a scale
-   where costs are small (wider ATR targets/stops on 1m, longer horizons),
-   and with maker (limit) entries?
-2. One evaluation on `holdout` for any candidate that passes the checklist
-3. Choose an exchange you can legitimately reach, then paper trading
+1. Owner reviews the pattern galleries and saves labels in `experiments/labels/`
+2. Tune detector settings against those labels (share of detections a person agrees with)
+3. More pattern strategies/variants as needed (e.g. retest entries, pattern + trend filter)
+4. Validation once more data is available: experiment runner on train, then holdout
+5. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-18: More chart patterns, visual review gallery, pattern strategies
+
+Priority set by the owner: create strategies now (and check them visually),
+validate them later with more data. No accuracy or performance tests were
+run for the new patterns, so the multiple-testing budget wasn't spent.
+
+### Added
+- **New detectors** (`baat.patterns.shapes`), all causal:
+  - **cup and handle / inverted cup and handle:**
+    - two rims within 1.5 ATR, cup at least 4 ATR deep;
+    - roundness checks: a parabola fits the closes with R² at least 0.6,
+      its low is in the middle 60%, and at least 40% of the time is spent
+      in the lower third (a V spends a third there);
+    - a handle no deeper than half the cup; trigger on a close above the
+      right rim.
+  - **bull/bear flags and pennants:** a pole of at least 4 ATR within 15
+    candles, a consolidation of 4-30 candles giving back at most half of
+    it, sloping against the pole; trigger on a close through the
+    consolidation's trend line.
+  - **wedges and triangles** (ascending, descending, symmetrical, rising
+    wedge, falling wedge):
+    - trend lines through the last five swings must converge and hold
+      price;
+    - classified by slope in ATR per candle;
+    - trigger on a close through the expected line before the apex.
+  - **Bearish versions come from exact price mirroring,** so bull and bear
+    rules are identical.
+- **All detectors now output** `stop_level` (where the pattern is
+  invalidated), `target_level` (measured move), and the lines/curve to draw.
+  Overlapping detections of the same shape are merged.
+- **Visual review gallery** (`scripts/pattern_gallery.py`, `baat.viz.gallery`):
+  - an HTML page with a zoomed chart per detection (pattern lines, cup curve,
+    trigger, stop/target, what followed);
+  - **Good / Bad / Unsure** buttons, with labels kept in the browser and a
+    "Download labels" button;
+  - `experiments/labels/` for saved labels.
+- **Pattern strategies:**
+  - the registered indicator `pattern_signals` (covered by the automatic
+    look-ahead test);
+  - conditions `pattern_signal()` and `pattern_level()`;
+  - library strategy **`pattern_breakout(family, only=...)`**: enters on
+    the trigger, stops at the invalidation level, targets the measured
+    move, and skips trades under 1R.
+  - Run with
+    `python scripts/backtest.py --strategy pattern_breakout --param family=flag`.
+- Tests: constructed examples (cup, V-shape rejected, bull flag and its
+  mirror, ascending triangle, falling wedge), look-ahead checks for every
+  family, standard columns, gallery page. 229 tests in total.
+
+### Detections on the train split (ZigZag 3 ATR)
+
+| Pattern | 15m | 1h | 4h |
+|---|---|---|---|
+| double bottom / top | 56 / 58 | 14 / 16 | 3 / 2 |
+| head & shoulders / inverse | 8 / 17 | 3 / 7 | 1 / 0 |
+| spring / upthrust | 35 / 30 | 9 / 12 | 0 / 3 |
+| cup and handle / inverted | 4 / 2 | 0 / 0 | 0 / 0 |
+| bull flag / bear flag | 13 / 14 | 3 / 6 | 1 / 0 |
+| bull / bear pennant | 5 / 1 | 1 / 0 | 0 / 0 |
+| ascending / descending triangle | 29 / 17 | 8 / 8 | 1 / 1 |
+| symmetrical triangle | 55 | 12 | 4 |
+| rising / falling wedge | 41 / 27 | 10 / 6 | 4 / 3 |
+
+Notes:
+- **Shape patterns get rare on higher timeframes;** 15m gives the most
+  material to review.
+- **Double tops/bottoms rarely pass `pattern_breakout`'s 1R minimum,** because
+  entering after the neckline break leaves less room to the measured-move
+  target than to the stop. Lower `min_reward_r` or add a retest entry if
+  you want to trade them.
 
 ---
 

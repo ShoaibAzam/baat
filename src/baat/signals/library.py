@@ -7,8 +7,8 @@ works.
 
 from ..backtest.risk import AtrStop
 from .conditions import (
-    broke_resistance, broke_support, close, compression, high, ind, low, touched_resistance,
-    touched_support, volume,
+    broke_resistance, broke_support, close, compression, high, ind, low, pattern_level, pattern_signal,
+    touched_resistance, touched_support, volume,
 )
 from ..backtest.risk import LevelStop, LevelTarget, Risk
 from .conditions import near_resistance, near_support
@@ -206,7 +206,34 @@ def ema_trend_filtered(length: int = 50, slope_bars: int = 10, squeeze: str = "n
     return base
 
 
+PATTERN_RISK = Risk(stop=LevelStop(0.1), target=LevelTarget(0.0), min_reward_r=1.0, max_leverage=3.0)
+
+
+def pattern_breakout(family: str = "converging", k_atr: float = 3.0, only: str = "") -> RuleStrategy:
+    """Trade chart-pattern breakouts: enter on the trigger, stop at the pattern's invalidation level,
+    target its measured move.
+
+    ``family``: double, head_shoulders, spring, cup_handle, flag, converging
+    (wedges and triangles). ``only``: optional comma-separated pattern names,
+    e.g. "falling wedge,ascending triangle". Default risk: 1% per trade,
+    stop 0.1 ATR beyond the invalidation level, target at the measured move,
+    skip trades offering less than 1R.
+    """
+    p = dict(family=family, k_atr=k_atr, only=only)
+    return RuleStrategy(
+        long_entry=pattern_signal(side="long", **p), short_entry=pattern_signal(side="short", **p),
+        long_stop_level=pattern_level(which="long_stop", **p),
+        short_stop_level=pattern_level(which="short_stop", **p),
+        long_target_level=pattern_level(which="long_target", **p),
+        short_target_level=pattern_level(which="short_target", **p),
+        name=f"pattern_{family}" + (f"_{only.replace(' ', '_').replace(',', '+')}" if only else ""),
+        notes="chart-pattern breakout with pattern stop and measured-move target",
+        params=p, default_risk=PATTERN_RISK,
+    )
+
+
 LIBRARY = {
+    "pattern_breakout": pattern_breakout,
     "donchian_breakout": donchian_breakout,
     "squeeze_breakout": squeeze_breakout,
     "ema_trend_filtered": ema_trend_filtered,

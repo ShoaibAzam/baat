@@ -11,7 +11,9 @@ from baat.indicators import registry as reg
 from tests.conftest import make_candles
 
 # Small parameters so warm-up fits in the synthetic data.
-TEST_PARAMS = {"sr_nearest": {"lookback": 200}, "sr_events": {"lookback": 200}}
+TEST_PARAMS = {"sr_nearest": {"lookback": 200}, "sr_events": {"lookback": 200},
+               "pattern_signals": {"k_atr": 2.0}}
+SPARSE = {"sr_events", "pattern_signals"}   # event columns: NaN except on event candles
 
 
 @pytest.fixture(scope="module")
@@ -33,7 +35,8 @@ def test_indicator_has_no_look_ahead(df, name):
     a = compute(df, name, **params)
     b = compute(scrambled, name, **params)
     pd.testing.assert_frame_equal(a.iloc[: pos + 1], b.iloc[: pos + 1])
-    assert not a.iloc[pos + 1:].equals(b.iloc[pos + 1:]), "indicator ignores new data?"
+    if name not in SPARSE:   # sparse event indicators may legitimately have no events after pos
+        assert not a.iloc[pos + 1:].equals(b.iloc[pos + 1:]), "indicator ignores new data?"
 
 
 @pytest.mark.parametrize("name", sorted(available()))
@@ -48,6 +51,8 @@ def test_indicator_produces_values(df, name):
         # flags always filled; level columns only on candles with an event
         flags = [c for c in out.columns if not c.endswith("_level")]
         assert tail[flags].notna().all().all() and out[flags].to_numpy().any()
+    elif name == "pattern_signals":
+        assert out[["long_signal", "short_signal"]].notna().all().all()
     else:
         assert tail.notna().all().all()
 

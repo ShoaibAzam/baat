@@ -201,9 +201,33 @@ been run, so a "5%" result can be read in context.
 ## Chart patterns
 
 ```bash
-python scripts/pattern_study.py --tf 1m                 # all patterns, accuracy vs random entries
-python scripts/pattern_study.py --tf 15m --pattern double --chart-start 2025-09-01 --chart-end 2025-09-08 --show
+python scripts/pattern_gallery.py --tf 15m              # visual review page for every pattern type
+python scripts/pattern_gallery.py --tf 15m --pattern cup_handle --max 40
+python scripts/backtest.py --strategy pattern_breakout --param family=flag --tf 15m
+python scripts/pattern_study.py --tf 1m                 # accuracy vs random entries (logged as tests)
 ```
+
+Families and the patterns they find:
+
+| `family` | Patterns |
+|---|---|
+| `double` | double bottom, double top |
+| `head_shoulders` | head and shoulders, inverse head and shoulders |
+| `spring` | spring, upthrust (Wyckoff) |
+| `cup_handle` | cup and handle, inverted cup and handle |
+| `flag` | bull/bear flag, bull/bear pennant |
+| `converging` | ascending/descending/symmetrical triangle, rising/falling wedge |
+
+Every detection records its trigger candle, direction, invalidation level
+(stop) and measured-move target.
+
+**Review gallery:** open the HTML page, mark each detection Good / Bad /
+Unsure, then "Download labels" and save the file in `experiments/labels/`.
+Those labels are how we'll tune the detectors.
+
+**As a strategy:** `pattern_breakout(family, only="falling wedge,...")`
+enters on the trigger, stops at the invalidation level and targets the
+measured move.
 
 - **Swings:** a causal ZigZag (`baat.levels.zigzag`). A swing counts only
   once price has reversed `k_atr` ATR from it.
@@ -428,11 +452,12 @@ more reliably than it can confirm them.
 - Volatility compression: done. Compression is followed by smaller moves
   here, not bigger; squeeze breakouts don't work; filters barely change the
   EMA-trend lead. See CHANGELOG.
-- Patterns: done (causal ZigZag, double top/bottom, head and shoulders,
-  spring/upthrust, accuracy study). 1m double tops/bottoms are more
-  accurate than random (passes the multiple-testing bar) but untradeable
-  at that scale after costs. Next: test whether the accuracy survives at a
-  scale where costs are small.
+- Patterns: double top/bottom, head and shoulders, spring/upthrust, cup
+  and handle, flags/pennants, wedges/triangles, all with a visual review
+  gallery and a `pattern_breakout` strategy. 1m double tops/bottoms are more
+  accurate than random but untradeable at that scale after costs.
+- Current priority (owner): create strategies and review them visually now;
+  validate when more data is available.
 - S/R scoring fixes, only where the edge study shows a gain.
 - Waiting on data access: funding, open interest and long/short ratio
   filters; historical funding costs; more history and more assets.

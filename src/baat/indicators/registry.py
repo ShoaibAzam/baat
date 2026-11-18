@@ -252,3 +252,33 @@ def _sr_events(df, lookback, top, pivot_order, atr_mult, buffer_atr):
         col[levels.index.to_numpy()] = levels.to_numpy()
         out[f"{name}_level"] = col
     return out
+
+
+@register("pattern_signals", "Chart-pattern breakouts (trigger candles) with their stop and target levels",
+          family="converging", k_atr=3.0, only="")
+def _pattern_signals(df, family, k_atr, only):
+    """One row per candle: 1 on the candle a pattern triggers, plus its levels.
+
+    Columns: long_signal, short_signal (0/1), and long_stop / long_target /
+    short_stop / short_target on trigger candles (NaN elsewhere). ``only``
+    is an optional comma-separated list of pattern names to keep, e.g.
+    "falling wedge,ascending triangle".
+    """
+    import numpy as np
+
+    from ..patterns import detect   # imported here to avoid a circular import
+
+    found = detect(df, family, k_atr=k_atr)
+    if only:
+        keep = {x.strip() for x in only.split(",") if x.strip()}
+        found = found[found["pattern"].isin(keep)]
+    n = len(df)
+    out = {k: np.zeros(n) for k in ("long_signal", "short_signal")}
+    out.update({k: np.full(n, np.nan) for k in ("long_stop", "long_target", "short_stop", "short_target")})
+    for ev in found.itertuples():
+        side = "long" if ev.direction > 0 else "short"
+        k = int(ev.signal_pos)
+        out[f"{side}_signal"][k] = 1.0
+        out[f"{side}_stop"][k] = ev.stop_level
+        out[f"{side}_target"][k] = ev.target_level
+    return pd.DataFrame(out, index=df.index)
