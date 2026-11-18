@@ -13,14 +13,59 @@ Tags used below:
 
 Detailed in the README roadmap. In order:
 
-1. Look-ahead-free S/R levels (plus a clear downloader error message)
-2. Scoring fixes, each switchable and compared against the current version
-3. Edge study: what happens after price touches a level vs. random points
-4. Backtester and a first S/R strategy, tuned on `train` only
-5. Filters (trend, volatility, momentum, order flow, objective levels)
-6. One evaluation on `holdout`
-7. Choose an exchange you can legitimately reach, then paper trading
-8. Live trading, small size, hard risk limits
+1. Scoring fixes, each switchable and compared against the current version
+2. Edge study: what happens after price touches a level vs. random points
+3. Backtester and a first S/R strategy, tuned on `train` only
+4. Filters (trend, volatility, momentum, order flow, objective levels)
+5. One evaluation on `holdout`
+6. Choose an exchange you can legitimately reach, then paper trading
+7. Live trading, small size, hard risk limits
+
+---
+
+## 2026-11-18: Look-ahead-free S/R levels (roadmap step 3)
+
+Levels can now be computed as they were known at each candle, so they are
+safe to use in a backtest. The original whole-window method is unchanged and
+still pinned by its snapshot tests.
+
+### Added
+- `baat.levels.confirmed_pivots(df, order)`: swing highs and lows with the
+  candle at which each becomes known (`confirmed_index = index + order`).
+  - Pivots in the first or last `order` candles are excluded.
+  - `swing` gives the size of the move around each pivot.
+- `baat.levels.levels_as_of(df, t, lookback=720)`: levels known after
+  candle `t` closed.
+  - Built from pivots confirmed by `t` within the last `lookback` candles.
+  - Band width from the median ATR over the same candles.
+- `baat.levels.rolling_levels(df, ...)`: `levels_as_of` for every candle (or
+  every N), as one table. About 5 s for the 8-month 1h train set.
+- `baat.levels.score_levels` / `score_level_arrays`: the scoring formula,
+  split out so both versions share it.
+- No-look-ahead tests:
+  - replacing every candle after `t` with random data, or cutting them off,
+    leaves the levels at `t` identical;
+  - `rolling_levels` matches `levels_as_of` at every checked candle;
+  - checked on synthetic and real reference data.
+- `plot_levels.py --causal`: draw levels as known at the last candle.
+  `--history N` also plots how the top N levels moved over time.
+- Downloader: plain-language message when Binance refuses the connection,
+  a month isn't published, or a checksum fails.
+- 54 tests in total.
+
+### Changed
+- `build_sr_levels` now calls the shared `score_levels`; its output is
+  unchanged (snapshot tests pass to 1e-12).
+
+### Notes
+- Causal levels use the same scoring formula as before. Swing ranks are now
+  computed among the pivots inside each lookback window, so a level's score
+  depends on which pivots are in that window. Step 4 replaces ranks with
+  ATR-scaled swing sizes.
+- On the reference data, causal levels as of 2025-09-30 23:00 closely
+  match the whole-window levels for September. The look-ahead mostly
+  affects the most recent candles, but those are exactly the ones a live
+  strategy trades on.
 
 ---
 
@@ -75,7 +120,7 @@ S/R output is identical to the old `v2_pdta.py`.
 
 ### Known issues carried forward
 - S/R levels use future candles (look-ahead), so they aren't safe for
-  backtesting yet.
+  backtesting yet. *(Fixed in the next entry.)*
 - Pivot ranking depends on the length of the window.
 - Clusters can drift wider than intended.
 - Equal neighbouring highs/lows both count as pivots.

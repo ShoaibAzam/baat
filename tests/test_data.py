@@ -10,7 +10,9 @@ from baat.data import (
     DataValidationError, find_gaps, load_ohlcv, read_kline_file, resample,
     validate_ohlcv, verify_reference,
 )
-from baat.data.download import download_month, month_range
+import requests
+
+from baat.data.download import download_month, explain_download_error, month_range
 from baat.data.reference import split_bounds
 from tests.conftest import make_candles
 
@@ -191,3 +193,19 @@ def test_verify_reference_detects_change(fake_reference):
     p.write_bytes(p.read_bytes() + b"x")
     with pytest.raises(ValueError, match="sha256"):
         verify_reference()
+
+
+def test_explain_access_denied():
+    exc = requests.exceptions.SSLError(
+        "HTTPSConnectionPool(host='data.binance.vision', port=443): Max retries exceeded "
+        "(Caused by SSLError(SSLError(1, '[SSL: TLSV1_ALERT_ACCESS_DENIED] tlsv1 alert access denied')))"
+    )
+    assert "refused the connection" in explain_download_error(exc)
+
+
+def test_explain_404():
+    resp = requests.Response()
+    resp.status_code = 404
+    resp.request = requests.Request("GET", "https://data.binance.vision/x.zip").prepare()
+    exc = requests.exceptions.HTTPError("404", response=resp, request=resp.request)
+    assert "not found" in explain_download_error(exc)

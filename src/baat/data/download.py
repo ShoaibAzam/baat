@@ -88,6 +88,26 @@ def download_month(
     return zip_path
 
 
+def explain_download_error(exc: Exception) -> str:
+    """Turn a download failure into a plain-language message."""
+    text = str(exc)
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if "ACCESS_DENIED" in text or status in (403, 451):
+        return (
+            "Binance refused the connection from this network (access denied). "
+            "data.binance.vision isn't available from every country or network. "
+            "Nothing is wrong with your setup, and the reference dataset in "
+            "data/reference/ doesn't need downloading."
+        )
+    if status == 404:
+        return f"File not found on Binance (month not published yet, or wrong symbol?): {exc.request.url if exc.request else ''}"
+    if isinstance(exc, IOError) and "Checksum mismatch" in text:
+        return f"{text}. The partial file was deleted; try again."
+    if isinstance(exc, requests.exceptions.RequestException):
+        return f"Network error while downloading from Binance: {text}"
+    return text
+
+
 def download_range(
     symbol: str,
     interval: str,

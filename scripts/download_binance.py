@@ -7,7 +7,9 @@ Example:
 
 import argparse
 
-from baat.data.download import download_range
+import requests
+
+from baat.data.download import download_range, explain_download_error
 
 
 def main() -> None:
@@ -18,7 +20,10 @@ def main() -> None:
     p.add_argument("--interval", default="1m")
     args = p.parse_args()
 
-    paths = download_range(args.symbol.upper(), args.interval, args.start, args.end)
+    try:
+        paths = download_range(args.symbol.upper(), args.interval, args.start, args.end)
+    except (requests.exceptions.RequestException, IOError) as exc:
+        raise SystemExit(explain_download_error(exc)) from None
     print(f"{len(paths)} files ready in {paths[0].parent}")
 
 

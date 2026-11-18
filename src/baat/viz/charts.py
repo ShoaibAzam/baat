@@ -97,3 +97,20 @@ def add_levels(fig: go.Figure, levels: pd.DataFrame, top: int = 7) -> go.Figure:
             annotation_position="top left", row=1, col=1,
         )
     return fig
+
+
+def add_level_history(fig: go.Figure, roll: pd.DataFrame, top: int = 3) -> go.Figure:
+    """Plot where the top ``top`` levels were at each candle (``rolling_levels`` output).
+
+    Each rank gets its own dotted trace, so you can see levels appear, move
+    and disappear as new pivots are confirmed.
+    """
+    colors = ["#ffb74d", "#4fc3f7", "#ba68c8", "#81c784", "#f06292"]
+    for r in range(1, top + 1):
+        sub = roll[roll["rank"] == r]
+        if len(sub):
+            fig.add_trace(go.Scatter(
+                x=sub["asof"], y=sub["price"], mode="markers", name=f"Level #{r} over time",
+                marker=dict(size=3, color=colors[(r - 1) % len(colors)]),
+            ), row=1, col=1)
+    return fig

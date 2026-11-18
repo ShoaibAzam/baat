@@ -21,3 +21,13 @@ def test_full_chart_builds():
 def test_plain_chart_builds():
     fig = price_chart(make_candles(n=50), volume=False)
     assert len(fig.data) == 1
+
+
+def test_level_history_builds():
+    from baat.levels import rolling_levels
+    from baat.viz import add_level_history
+
+    df = make_candles(n=400, freq="1h")
+    roll = rolling_levels(df, lookback=200, top=3)
+    fig = add_level_history(price_chart(df), roll, top=2)
+    assert {"Level #1 over time", "Level #2 over time"} <= {t.name for t in fig.data}

@@ -19,18 +19,24 @@ pytest
 
 ```python
 from baat.data import load_ohlcv
-from baat.levels import build_sr_levels
+from baat.levels import levels_as_of, rolling_levels
 
 df = load_ohlcv("BTCUSDT", "1h", split="train")   # frozen reference data
-levels, band = build_sr_levels(df.loc["2025-09"])
-print(levels.head())
+
+# Levels as a strategy would have known them after the 2025-09-15 12:00 candle closed
+levels, band = levels_as_of(df, "2025-09-15 12:00", lookback=720)
+
+# The same, for every candle (one row per level per candle)
+history = rolling_levels(df, lookback=720, top=5)
 ```
 
 Chart levels, pivots and indicators to HTML:
 
 ```bash
-python scripts/plot_levels.py --tf 1h --start 2025-09-01 --end 2025-10-01 --show
+python scripts/plot_levels.py --tf 1h --start 2025-09-01 --end 2025-10-01 --causal --history 3 --show
 ```
+
+Without `--causal` the chart uses the original whole-window method.
 
 ## Data
 
@@ -110,15 +116,29 @@ Exploration belongs in notebooks or scratch scripts; move code into
 4. **Score**: `sum(1/rank) x touches^1.5 / (1 + mean_rank/10)` across the
    pivots touching the level.
 
+### Two versions: whole-window and causal
+
+- `build_sr_levels(df)` is the original method, unchanged and pinned by
+  tests. It looks at the whole window at once, including candles after each
+  pivot and pivots that weren't confirmed yet. **Charts and exploration
+  only.**
+- `levels_as_of(df, t)` and `rolling_levels(df)` use only what was known
+  when candle `t` closed:
+  - a pivot counts once the 8 candles after it have closed;
+  - only pivots from the last `lookback` candles (default 720, i.e. 30 days
+    of 1h) are used, and the band width comes from the ATR over those same
+    candles;
+  - a decision based on levels as of `t` can act at the open of the next
+    candle.
+
+  Tests prove this: replacing every candle after `t` with random data never
+  changes the levels at `t`. **Use these for anything that simulates
+  trading.**
+
 ### Known issues (next milestone)
 
-The current logic is unchanged from the exploration scripts, and pinned by
-tests so that fixes show up as deliberate changes. Before levels can drive a
-backtest:
+Scoring is still the original formula, in both versions:
 
-- **Look-ahead**: a pivot is only confirmed 8 candles later, and levels,
-  ATR and ranks are computed over the whole window. Levels used at time *t*
-  must come only from pivots confirmed before *t*.
 - **Window-dependent ranking**: `1/rank` changes with the window length;
   measuring swing size in ATR units would make scores comparable.
 - **Cluster drift**: clusters grow around a moving mean and can become wider
@@ -130,15 +150,8 @@ backtest:
 ## Roadmap
 
 Done: data layer, frozen reference set, S/R moved into the package with its
-behaviour pinned by tests. See [CHANGELOG.md](CHANGELOG.md) for details.
-
-**3. Look-ahead-free levels**
-- A pivot counts only once confirmed (`pivot_order` candles after it).
-- `levels_as_of(t)`: levels built only from pivots confirmed before `t`,
-  over a recent lookback window, with ATR measured up to `t`.
-- Done when: a test proves that adding future candles never changes the
-  levels at `t`. The current version is kept for charting and comparison.
-- Also: a clear message when the downloader is refused.
+behaviour pinned by tests, look-ahead-free levels. See
+[CHANGELOG.md](CHANGELOG.md) for details.
 
 **4. Scoring fixes** (each one switchable, compared with the current version)
 - Swing size in ATR units instead of a window-dependent rank.
