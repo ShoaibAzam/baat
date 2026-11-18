@@ -1,0 +1,60 @@
+"""Chart of detected patterns: swings, the pattern shape, the trigger and the outcome."""
+
+import pandas as pd
+import plotly.graph_objects as go
+
+HIT, MISS, TIMEOUT, SWING = "#2ecc71", "#ff5252", "#9e9e9e", "#ffd54f"
+
+
+def pattern_chart(df: pd.DataFrame, swings: pd.DataFrame, events: pd.DataFrame, title: str = "",
+                  subtitle: str = "", template: str = "plotly_dark") -> go.Figure:
+    """Candles, the ZigZag swings, each pattern's key points, and how it turned out.
+
+    - yellow line: confirmed ZigZag swings (each known only at its confirmation);
+    - thin white line: the pattern's key points (e.g. low, neckline high, low);
+    - dashed line: the neckline / trigger level;
+    - triangle at the trigger candle: up = expects a rise, down = a fall,
+      coloured by outcome; the line from the entry to the exit shows the result.
+    """
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(
+        x=df.index, open=df["open"], high=df["high"], low=df["low"], close=df["close"], name="Price",
+        increasing_line_color="#78909c", decreasing_line_color="#455a64",
+        increasing_fillcolor="#78909c", decreasing_fillcolor="#455a64",
+    ))
+    sw = swings[(swings["timestamp"] >= df.index[0]) & (swings["timestamp"] <= df.index[-1])]
+    fig.add_trace(go.Scatter(x=sw["timestamp"], y=sw["price"], mode="lines+markers", name="Swings (ZigZag)",
+                             line=dict(color=SWING, width=1), marker=dict(size=4), opacity=0.7))
+    for outcome, color, label in [("hit", HIT, "Hit target"), ("miss", MISS, "Hit stop"),
+                                  ("timeout", TIMEOUT, "Neither (timed out)")]:
+        sub = events[events["outcome"] == outcome]
+        if sub.empty:
+            continue
+        px, py, nx, ny, ox, oy = [], [], [], [], [], []
+        for e in sub.itertuples():
+            for p, v in e.points:
+                ts = e.signal_time - (e.signal_pos - p) * (df.index[1] - df.index[0])
+                px.append(ts); py.append(v)
+            px.append(None); py.append(None)
+            start_ts = e.signal_time - (e.signal_pos - e.points[0][0]) * (df.index[1] - df.index[0])
+            nx += [start_ts, e.signal_time, None]; ny += [e.neckline, e.neckline, None]
+            ox += [e.entry_time, e.end_time, None]; oy += [e.entry, e.exit_price, None]
+        fig.add_trace(go.Scatter(x=px, y=py, mode="lines", line=dict(color="white", width=1),
+                                 opacity=0.6, showlegend=False, hoverinfo="skip", legendgroup=outcome))
+        fig.add_trace(go.Scatter(x=nx, y=ny, mode="lines", line=dict(color=color, width=1, dash="dash"),
+                                 showlegend=False, hoverinfo="skip", legendgroup=outcome))
+        fig.add_trace(go.Scatter(x=ox, y=oy, mode="lines", line=dict(color=color, width=2.5),
+                                 name=label, legendgroup=outcome, hoverinfo="skip"))
+        hover = [f"<b>{e.pattern}</b><br>Trigger {e.signal_time:%b %d %H:%M}, entry {e.entry:,.2f}<br>"
+                 f"Target {e.target:,.2f} / stop {e.stop:,.2f}<br><b>{label}</b> ({e.r:+.2f}R before costs, "
+                 f"costs ≈ {e.cost_r:.2f}R)" for e in sub.itertuples()]
+        fig.add_trace(go.Scatter(
+            x=sub["signal_time"], y=sub["neckline"], mode="markers", showlegend=False, legendgroup=outcome,
+            hovertext=hover, hoverinfo="text",
+            marker=dict(symbol=["triangle-up" if d > 0 else "triangle-down" for d in sub["direction"]],
+                        size=12, color=color, line=dict(width=1, color="white")),
+        ))
+    fig.update_layout(title=dict(text=title + (f"<br><sup>{subtitle}</sup>" if subtitle else "")),
+                      template=template, height=800, hovermode="closest", xaxis_rangeslider_visible=False,
+                      legend=dict(orientation="h", y=1.0, x=0, yanchor="bottom"), margin=dict(t=120))
+    return fig

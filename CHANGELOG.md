@@ -12,11 +12,84 @@ Tags used below:
 ## Next up
 
 Detailed in the README roadmap. Data stays at the current 10 months of
-BTCUSDT for now. In order:
+BTCUSDT for now.
 
-1. Pattern building blocks (causal ZigZag, spring/upthrust)
+1. Follow up the 1m pattern finding: does the accuracy survive at a scale
+   where costs are small (wider ATR targets/stops on 1m, longer horizons),
+   and with maker (limit) entries?
 2. One evaluation on `holdout` for any candidate that passes the checklist
 3. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-18: Chart patterns: causal swings, detectors, accuracy on low timeframes
+
+The owner asked to test how accurate the patterns themselves are, using
+lower timeframes for larger samples, accepting that 10 months of data
+limits any strategy conclusion.
+
+### Added
+- **`baat.levels.zigzag`:** causal ZigZag swings. A swing is confirmed once
+  price reverses by `k_atr` ATR, and it records the confirming candle. On
+  this data the median confirmation lag is 4-6 candles.
+- **`baat.patterns`** detectors, all triggering only after their swings are
+  confirmed:
+  - double top/bottom: two swings within `tol_atr`, the middle swing at
+    least `depth_atr` away, trigger on a close beyond the neckline;
+  - head and shoulders (and inverse): five swings, head beyond both
+    shoulders, trigger on a close beyond the neckline;
+  - spring / upthrust: a quiet range, a wick through its edge, a close back
+    inside on heavy volume, takers on the right side.
+- **`pattern_study`:**
+  - each detection enters at the next open, with an ATR target and stop;
+  - it's compared with random entries (same count, same long/short mix);
+  - costs are reported in R (Binance futures taker fee + slippage, both
+    ways);
+  - a vectorised outcome function, tested to match `resolve_touches`
+    exactly.
+- **`baat.viz.pattern_chart`:** swings, pattern points, neckline, trigger
+  and outcome. Plus `scripts/pattern_study.py`.
+- 8 tests, including look-ahead checks for the swings and every detector
+  (211 in total).
+
+### Results (train split; ZigZag 3 ATR; horizon 48 candles; 300 random draws; 48 tests logged)
+
+| TF | Pattern (both directions) | n | Hit rate 2:1 | Random | Random ≥ | Hit rate 1:1 | Random | Random ≥ | Costs (R) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1m | double top/bottom | 2,731 | 40% | 37% | 0% | 53% | 50% | 0% | 4.2 |
+| 1m | head & shoulders | 623 | 43% | 37% | 0% | 55% | 50% | 0% | 3.9 |
+| 1m | spring/upthrust | 155 | 37% | 37% | 53% | 48% | 50% | 69% | 1.9 |
+| 5m | double top/bottom | 404 | 32% | 34% | 83% | 45% | 49% | 95% | 1.1 |
+| 5m | head & shoulders | 107 | 30% | 34% | 84% | 48% | 50% | 67% | 1.1 |
+| 5m | spring/upthrust | 131 | 29% | 34% | 92% | 47% | 50% | 73% | 1.0 |
+| 15m | double top/bottom | 113 | 37% | 33% | 19% | 50% | 49% | 43% | 0.6 |
+| 15m | head & shoulders | 25 | 52% | 32% | 4% | 76% | 48% | 1% | 0.5 |
+| 15m | spring/upthrust | 64 | 34% | 33% | 45% | 52% | 50% | 44% | 0.5 |
+| 1h | all three | 10-29 each | | | 33-89% | | | 33-80% | 0.3 |
+
+**Significance of the 1m results,** re-measured with 3,000 random draws (not
+logged as new tests). 80 event/pattern tests are logged in total, so the
+Bonferroni bar is 0.062%:
+
+| Pattern | Target | z | One-sided p |
+|---|---|---|---|
+| Double top/bottom | 2:1 | 4.1 | 0.002% (passes the bar) |
+| Double top/bottom | 1:1 | 3.2 | 0.08% |
+| Head & shoulders | 2:1 | 3.2 | 0.07% |
+| Head & shoulders | 1:1 | 2.9 | 0.19% |
+
+- **This is the first result to survive the multiple-testing bar.** 1m double
+  tops/bottoms are more accurate than random entries: 40% vs 37% at 2:1, on
+  2,731 instances, in both directions and at both target settings.
+  Head-and-shoulders on 1m point the same way and come close to the bar.
+- **It's a very short-term effect.** On 5m the same patterns do *worse*
+  than random. 15m head-and-shoulders look good, but with only 25
+  instances. 1h has too few instances to say anything.
+- **Accurate is not profitable.** On 1m a 1-ATR stop is about 0.03% of
+  price, so Binance taker fees and slippage cost about 4R per trade,
+  against an edge of about 0.1R over random. Even maker fees on both sides
+  would cost more than 1R.
+- **Springs/upthrusts show no edge** on any timeframe.
 
 ---
 

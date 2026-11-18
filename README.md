@@ -198,6 +198,23 @@ and compared with placebo levels. Every test is logged in
 `experiments/event_tests.jsonl`, and the script says how many tests have
 been run, so a "5%" result can be read in context.
 
+## Chart patterns
+
+```bash
+python scripts/pattern_study.py --tf 1m                 # all patterns, accuracy vs random entries
+python scripts/pattern_study.py --tf 15m --pattern double --chart-start 2025-09-01 --chart-end 2025-09-08 --show
+```
+
+- **Swings:** a causal ZigZag (`baat.levels.zigzag`). A swing counts only
+  once price has reversed `k_atr` ATR from it.
+- **Patterns** (`baat.patterns.detect`): double top/bottom, head and
+  shoulders (and inverse), spring/upthrust. Each triggers on a candle
+  close, after all its swings are confirmed.
+- **Accuracy:** each detection enters at the next open and is followed to
+  an ATR target or stop, compared with random entries.
+- **Costs:** reported separately in R, so "accurate" and "profitable" stay
+  apart.
+
 ## Indicators (plug-in)
 
 Every indicator is registered by name and called the same way, so
@@ -411,8 +428,11 @@ more reliably than it can confirm them.
 - Volatility compression: done. Compression is followed by smaller moves
   here, not bigger; squeeze breakouts don't work; filters barely change the
   EMA-trend lead. See CHANGELOG.
-- Pattern building blocks: causal ZigZag swings, `spring()` / `upthrust()`
-  conditions, detections drawn on a chart.
+- Patterns: done (causal ZigZag, double top/bottom, head and shoulders,
+  spring/upthrust, accuracy study). 1m double tops/bottoms are more
+  accurate than random (passes the multiple-testing bar) but untradeable
+  at that scale after costs. Next: test whether the accuracy survives at a
+  scale where costs are small.
 - S/R scoring fixes, only where the edge study shows a gain.
 - Waiting on data access: funding, open interest and long/short ratio
   filters; historical funding costs; more history and more assets.
