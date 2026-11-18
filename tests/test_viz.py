@@ -31,3 +31,15 @@ def test_level_history_builds():
     roll = rolling_levels(df, lookback=200, top=3)
     fig = add_level_history(price_chart(df), roll, top=2)
     assert {"Level #1 over time", "Level #2 over time"} <= {t.name for t in fig.data}
+
+
+def test_backtest_chart_builds():
+    from baat.backtest import BINANCE_USDM, EmaCross, Risk, buy_and_hold, run_backtest
+    from baat.viz import backtest_chart
+
+    df = make_candles(n=800, freq="1h", seed=6)
+    costs = BINANCE_USDM.with_(min_notional=0)
+    res = run_backtest(df, EmaCross(5, 20), risk=Risk(), costs=costs)
+    fig = backtest_chart(df, res, buy_hold=buy_and_hold(df, 10_000, costs), title="t")
+    names = {t.name for t in fig.data}
+    assert {"Strategy", "Buy and hold", "Entry (▲ long, ▼ short)"} <= names

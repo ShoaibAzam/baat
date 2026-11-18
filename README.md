@@ -90,12 +90,13 @@ volume is `volume - taker_buy_base`. See `src/baat/data/schema.py`.
 ```
 src/baat/
   data/         parse Binance files, validate, resample, download, load_ohlcv
-  indicators/   EMA, RSI, ATR, VWAP (plain pandas, tested against pandas-ta)
+  indicators/   plug-in registry: EMA, SMA, RSI, ATR, VWAP, OBV, MACD,
+                Bollinger, ADX, taker buy ratio, nearest S/R, ...
   levels/       S/R: pivots -> clusters -> scored levels
   edge/         edge study: level touches, outcomes, placebo comparison
+  backtest/     simulator: costs, risk/sizing, engine, metrics, benchmarks
+  signals/      (next) condition builder: touches_support() & obv_rising(10)
   viz/          plotly charts (drawing only)
-  signals/      (next) strategy rules
-  backtest/     (next) event-driven simulator with fees and slippage
   execution/    (later) paper/live trading
 scripts/        command-line entry points
 tests/          pytest; fixtures pin S/R and indicator output
@@ -181,51 +182,120 @@ Output:
 **Result so far (train split, current scoring): the levels show no edge.**
 See the CHANGELOG entry for the numbers.
 
+## Indicators (plug-in)
+
+Every indicator is registered by name and called the same way, so
+strategies can combine them freely:
+
+```python
+from baat.indicators import available, compute, add_indicators
+
+available()                                   # names, descriptions, defaults
+compute(df, "obv")                            # one indicator
+df2 = add_indicators(df, ["obv", ("ema", {"length": 50}), "adx", "sr_nearest"])
+```
+
+To add your own, write a function and register it:
+
+```python
+from baat.indicators import register
+
+@register("range_pct", "Candle range as % of close", length=1)
+def range_pct(df, length):
+    return ((df["high"] - df["low"]) / df["close"] * 100).rolling(length).mean().rename("range_pct")
+```
+
+Every registered indicator is tested automatically for look-ahead: changing
+candles after `t` must never change its value at `t`.
+
+## Backtesting (simulator)
+
+```bash
+python scripts/backtest.py                                   # EMA 9/21 cross, 1h, train
+python scripts/backtest.py --tf 4h --param fast=20 --param slow=50 --show
+python scripts/backtest.py --direction long --profile binance_spot
+```
+
+- **Budget:** 10,000 USDT by default, with compounding (position sizes
+  follow the account).
+- **Costs:** Binance regular-user rates, as two profiles:
+  - `binance_usdm` (default): USD-M futures, longs and shorts. 0.05% taker
+    for entries, stops and signal exits; 0.02% maker for take-profits;
+    0.02% slippage; funding of 0.01% every 8 hours, charged to both sides
+    to stay on the cautious side.
+  - `binance_spot`: 0.10% fees, long only, no leverage.
+  - Check the live fee schedule before relying on these rates.
+- **Direction:** `--direction both|long|short`, or
+  `run_backtest(..., direction="long")`.
+- **Risk (basic version):** risk a fixed % of equity per trade (default 1%).
+  The position size follows from the stop distance (ATR-based), capped by
+  a maximum leverage (default 3x).
+- **Timing:** a signal at a candle's close executes at the next open.
+  - The stop fills at the stop price, or at the open if the candle gapped
+    past it.
+  - If a candle reaches both stop and target, the stop is assumed first.
+- **Reference points:** results are shown next to buy-and-hold and 50
+  random-entry runs with the same risk rules and costs. A strategy worth
+  pursuing should beat most random runs, not just make money.
+- **Output:** a table, a trades CSV, and a chart with every trade on the
+  price, the account value vs buy-and-hold, and drawdown.
+
+The built-in `ema_cross` strategy is there to check the engine, not to trade.
+
 ## Roadmap
 
-Done: data layer, frozen reference set, S/R moved into the package with its
-behaviour pinned by tests, look-ahead-free levels, edge study. See
-[CHANGELOG.md](CHANGELOG.md) for details.
+Done: data layer, frozen reference set, S/R in a package, look-ahead-free
+levels, edge study, plug-in indicators, simulator with basic risk. See
+[CHANGELOG.md](CHANGELOG.md).
 
-**4. Scoring fixes, judged by the edge study**
-- Each change is switchable and kept only if it improves the hit rate
-  relative to placebo:
-  - swing size in ATR units instead of a window-dependent rank;
+The order is: finish the framework (steps 1 to 3), then use it to search
+for an edge (step 4) and only then go further.
+
+**1. Condition and strategy builder** (`baat.signals`)
+- Reusable conditions built from indicators: price touches support or
+  resistance, breaks a level, OBV rising, RSI below/above X, EMA above
+  EMA, ADX above X, taker buy ratio above X, ...
+- Combine them with `&`, `|`, `~` into entry and exit rules, separately for
+  longs and shorts.
+- Example:
+  `Strategy(entry_long=touches_support() & obv_rising(10), exit_long=rsi_above(70))`.
+
+**2. Full risk module**
+- Stop types: ATR, beyond the S/R level, trailing, time-based.
+- Targets: ATR, next S/R level, risk multiple.
+- Account limits: maximum open positions, daily loss limit, maximum
+  drawdown kill switch.
+- Interchangeable: any strategy can be run with any risk setup.
+
+**3. Experiment runner**
+- Run a list of strategy/risk combinations on `train` with walk-forward
+  testing.
+- Rank them against random entries and buy-and-hold in one table.
+- Log every experiment (settings and results), so we always know how many
+  ideas were tried. With enough tries, something always looks good by luck.
+
+**4. Edge search, using the framework**
+- S/R scoring fixes:
+  - swing size in ATR units;
   - a maximum cluster width;
-  - count equal neighbouring highs/lows once;
-  - weight recent touches more;
-  - count breaks through a level;
-  - track support turning into resistance and vice versa.
-- Also test the opposite idea: on 4h, price broke through real levels
-  *more* often than through random lines, so measure breakouts as well as
-  bounces.
-- Gate: if nothing beats placebo, rethink the level idea (e.g. volume-profile
-  levels, previous day/week highs and lows) before building a strategy on
-  it.
+  - count equal highs/lows once;
+  - recency weighting;
+  - breaks;
+  - support turning into resistance.
+- Bounces vs breakouts (on 4h, price broke real levels more often than
+  random lines).
+- Confirmation from OBV, volume, and taker buy/sell flow.
+- Other level types: volume profile, previous day/week highs and lows.
+- Trend and volatility filters (ADX, ATR regime).
 
-**5. Backtester and a first strategy**
-- An event-driven simulator: fees (~0.1% per side on spot, which is roughly
-  0.3 of a 1h ATR per round trip), slippage, position size from stop
-  distance.
-- First rule: whatever the edge study supports.
-- Tune with walk-forward testing inside `train`.
-
-**6. Filters**, each added only if it measurably improves step 5:
-- trend: EMA slope or ADX;
-- volatility regime;
-- RSI divergence;
-- taker buy/sell flow;
-- volume-profile levels;
-- previous day/week highs and lows.
-
-**7. Holdout check**
+**5. Holdout check**
 - Run the final candidate once on `holdout`. If it fails, go back; don't
   tune on the holdout.
 
-**8. Paper trading**
+**6. Paper trading**
 - First pick an exchange that's legitimately reachable from your location:
   Binance refuses this network, which likely includes its testnet.
 - Then run the strategy live on paper for weeks before using any money.
 
-**9. Live trading** with small size and hard limits: maximum loss per day,
+**7. Live trading** with small size and hard limits: maximum loss per day,
 a kill switch, and alerts.

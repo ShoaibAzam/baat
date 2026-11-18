@@ -13,13 +13,79 @@ Tags used below:
 
 Detailed in the README roadmap. In order:
 
-1. Scoring fixes, each judged by the edge study against placebo; also test
-   breakouts (4h hint below)
-2. Backtester and a first strategy, on whatever the edge study supports
-3. Filters (trend, volatility, momentum, order flow, objective levels)
-4. One evaluation on `holdout`
-5. Choose an exchange you can legitimately reach, then paper trading
-6. Live trading, small size, hard risk limits
+1. Condition and strategy builder (`touches_support() & obv_rising(10)`)
+2. Full risk module (stop/target types, daily loss limit, drawdown kill switch)
+3. Experiment runner (combinations, walk-forward, ranking vs random, experiment log)
+4. Edge search with the framework (S/R scoring fixes, breakouts, volume
+   confirmation, other level types, filters)
+5. One evaluation on `holdout`
+6. Choose an exchange you can legitimately reach, then paper trading
+7. Live trading, small size, hard risk limits
+
+---
+
+## 2026-11-18: Plug-in indicators and the simulator
+
+The first two pieces of the strategy framework the owner asked for:
+indicators that plug in by name, and a simulator that runs a strategy with
+a real budget, Binance's costs and risk rules. Longs and shorts are both
+supported; switching to long-only is one setting.
+
+### Added
+- **Indicator registry** (`baat.indicators`):
+  - `compute(df, name, **params)`, `add_indicators(df, [...])`,
+    `available()`, and `@register` for adding your own;
+  - new indicators: SMA, OBV, MACD, Bollinger, ADX (+DI/-DI), taker buy
+    ratio, volume SMA, and `sr_nearest` (nearest causal support and
+    resistance, with their rank);
+  - every registered indicator is tested automatically for look-ahead;
+  - SMA, OBV, MACD and Bollinger match pandas-ta exactly; ADX matches after
+    warm-up.
+- **Simulator** (`baat.backtest`):
+  - **Cost profiles** `binance_usdm` (default) and `binance_spot`, with fees,
+    slippage, funding, minimum order size, order size step and leverage
+    limit;
+  - **`Risk`**: % of equity per trade, ATR stop and target, maximum leverage;
+  - **`run_backtest`**:
+    - one position at a time, signals executed at the next open;
+    - conservative fills: gaps through the stop fill at the open, and a
+      candle reaching both stop and target is a stop;
+    - targets fill as maker orders;
+    - funding is charged at each funding time;
+    - `direction="both" | "long" | "short"`;
+  - **Metrics**: return, max drawdown, win rate, average R, profit factor,
+    fees, funding, time in a position, Sharpe;
+  - **Benchmarks**: buy-and-hold, and random entries at the same trade
+    frequency with the same risk and costs;
+  - **Strategies**: `EmaCross` (an engine check, not a recommendation) and
+    `RandomEntries`. Any object with `signals(df)` works.
+- `baat.viz.backtest_chart` and `scripts/backtest.py`: results table vs
+  buy-and-hold and random entries, trades CSV, and a chart (trades on the
+  price, account value, drawdown).
+- 117 tests in total, including hand-computed trade prices, fees and P&L
+  and a no-look-ahead check of the whole simulation.
+
+### Costs used (researched 2026-11-18)
+- **Spot:** 0.10% maker and taker for regular users.
+- **USD-M futures:** 0.02% maker, 0.05% taker.
+- **Funding:** settles every 8 hours (00:00, 08:00, 16:00 UTC), with a
+  baseline rate of 0.01% per interval. It's paid between traders, not to
+  Binance, and varies in practice.
+- **Not modelled:** no BNB discount, VIP tiers, or funding history.
+- **Sources:** Binance's futures fee FAQ (binance.com/en/support/faq/360033544231),
+  its funding-rate FAQ (binance.com/en/support/faq/360033525031), and
+  third-party summaries for spot. Check the live schedule before relying on
+  them.
+
+### Observations (engine check only, train split)
+- **EMA 9/21 cross on 1h:** 10,000 → 6,475 USDT (-35%) over 251 trades.
+  Fees and funding were 3,242 USDT, and 60% of random-entry runs did as
+  well or better.
+- **EMA 20/50 on 4h:** +4.3% over 25 trades, vs +19.1% buy-and-hold; 18% of
+  random runs did as well or better. Too few trades to mean much.
+- **The point:** costs dominate frequent trading on 1h, and "made money" or
+  "lost money" means little without the random and buy-and-hold
+  comparisons.
 
 ---
 

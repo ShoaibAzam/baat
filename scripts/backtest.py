@@ -1,0 +1,114 @@
+"""Simulate a strategy with a budget, Binance costs and risk rules.
+
+Prints the results next to buy-and-hold and random entries (same risk rules
+and costs), and writes a trades CSV and an HTML chart.
+
+Examples:
+    python scripts/backtest.py                                    # EMA 9/21 cross, 1h, train
+    python scripts/backtest.py --param fast=20 --param slow=50 --tf 4h
+    python scripts/backtest.py --direction long --profile binance_spot
+    python scripts/backtest.py --risk 0.005 --stop-atr 2 --target-atr none --show
+"""
+
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+from baat.backtest import PROFILES, STRATEGIES, Risk, buy_and_hold, random_entry_benchmark, run_backtest
+from baat.data import load_ohlcv
+from baat.viz import backtest_chart
+
+
+def parse_params(items):
+    out = {}
+    for item in items or []:
+        k, v = item.split("=", 1)
+        try:
+            out[k] = int(v)
+        except ValueError:
+            out[k] = float(v)
+    return out
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--strategy", default="ema_cross", choices=sorted(STRATEGIES))
+    p.add_argument("--param", action="append", metavar="NAME=VALUE", help="strategy parameter, repeatable")
+    p.add_argument("--symbol", default="BTCUSDT")
+    p.add_argument("--tf", default="1h")
+    p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
+    p.add_argument("--profile", default="binance_usdm", choices=sorted(PROFILES), help="fees and exchange rules")
+    p.add_argument("--direction", default="both", choices=["both", "long", "short"])
+    p.add_argument("--budget", type=float, default=10_000)
+    p.add_argument("--risk", type=float, default=0.01, help="fraction of equity risked per trade")
+    p.add_argument("--stop-atr", type=float, default=1.5)
+    p.add_argument("--target-atr", default="3.0", help="ATR multiple, or 'none'")
+    p.add_argument("--max-leverage", type=float, default=3.0)
+    p.add_argument("--warmup", type=int, default=100, help="candles used only to warm up indicators")
+    p.add_argument("--random-runs", type=int, default=50)
+    p.add_argument("--out", type=Path, default=Path("output"))
+    p.add_argument("--show", action="store_true")
+    args = p.parse_args()
+
+    df = load_ohlcv(args.symbol, args.tf, split=None if args.split == "all" else args.split)
+    strategy = STRATEGIES[args.strategy](**parse_params(args.param))
+    target = None if args.target_atr.lower() == "none" else float(args.target_atr)
+    risk = Risk(risk_per_trade=args.risk, stop_atr=args.stop_atr, target_atr=target,
+                max_leverage=args.max_leverage)
+    costs = PROFILES[args.profile]
+    start = df.index[min(args.warmup, len(df) - 1)]
+
+    res = run_backtest(df, strategy, risk=risk, costs=costs, initial_cash=args.budget,
+                       direction=args.direction, start=start)
+    bh = buy_and_hold(df, args.budget, costs, start=start)
+    rnd = random_entry_benchmark(df, res, runs=args.random_runs) if args.random_runs else pd.DataFrame()
+    m = res.metrics
+
+    print(f"{strategy.name} on {args.symbol} {args.tf} ({args.split}), {start:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}")
+    print(f"budget {args.budget:,.0f} USDT, {costs.name} costs, direction {args.direction}, "
+          f"risk {args.risk:.1%}/trade, stop {args.stop_atr} ATR, target {target} ATR, "
+          f"max leverage {args.max_leverage}x\n")
+    rows = [
+        ("Final value (USDT)", f"{m['final']:,.0f}", f"{bh.iloc[-1]:,.0f}",
+         f"{rnd['final'].median():,.0f}" if len(rnd) else "-"),
+        ("Return", f"{m['total_return']:+.1%}", f"{bh.iloc[-1] / args.budget - 1:+.1%}",
+         f"{rnd['total_return'].median():+.1%}" if len(rnd) else "-"),
+        ("Max drawdown", f"{m['max_drawdown']:.1%}", f"{(bh / bh.cummax() - 1).min():.1%}",
+         f"{rnd['max_drawdown'].median():.1%}" if len(rnd) else "-"),
+        ("Trades (long/short)", f"{m['trades']} ({m['longs']}/{m['shorts']})", "1",
+         f"{rnd['trades'].median():.0f}" if len(rnd) else "-"),
+        ("Win rate", f"{m['win_rate']:.0%}", "-", f"{rnd['win_rate'].median():.0%}" if len(rnd) else "-"),
+        ("Avg result per trade (R)", f"{m['avg_r']:+.2f}", "-", f"{rnd['avg_r'].median():+.2f}" if len(rnd) else "-"),
+        ("Profit factor", f"{m['profit_factor']:.2f}", "-", f"{rnd['profit_factor'].median():.2f}" if len(rnd) else "-"),
+        ("Fees + funding (USDT)", f"{m['fees'] + m['funding']:,.0f}", "-",
+         f"{(rnd['fees'] + rnd['funding']).median():,.0f}" if len(rnd) else "-"),
+        ("Time in a position", f"{m['exposure']:.0%}", "100%", f"{rnd['exposure'].median():.0%}" if len(rnd) else "-"),
+    ]
+    print(f"{'':<26}{'Strategy':>16}{'Buy & hold':>14}{'Random (median)':>18}")
+    for name, a, b, c in rows:
+        print(f"{name:<26}{a:>16}{b:>14}{c:>18}")
+    if len(rnd):
+        beat = (rnd["total_return"] >= m["total_return"]).mean()
+        print(f"\n{beat:.0%} of {len(rnd)} random-entry runs did as well or better than the strategy.")
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    stem = f"backtest-{strategy.name}-{args.symbol}-{args.tf}-{args.split}"
+    res.trades.to_csv(args.out / f"{stem}-trades.csv", index=False)
+    fig = backtest_chart(
+        df, res, buy_hold=bh,
+        title=(f"{strategy.name}, {args.symbol} {args.tf}: {args.budget:,.0f} → {m['final']:,.0f} USDT "
+               f"({m['total_return']:+.1%}), max drawdown {m['max_drawdown']:.1%}"),
+        subtitle=(f"{m['trades']} trades, win rate {m['win_rate']:.0%}, fees+funding "
+                  f"{m['fees'] + m['funding']:,.0f} USDT. Buy & hold {bh.iloc[-1] / args.budget - 1:+.1%}. "
+                  f"Costs: {costs.name}, risk {args.risk:.1%} per trade."),
+    )
+    html = args.out / f"{stem}-chart.html"
+    fig.write_html(html, include_plotlyjs="cdn")
+    print(f"\nTrades: {args.out / (stem + '-trades.csv')}\nChart:  {html}")
+    if args.show:
+        fig.show(renderer="browser")
+
+
+if __name__ == "__main__":
+    main()
