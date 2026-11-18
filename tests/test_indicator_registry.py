@@ -1,0 +1,75 @@
+"""Every registered indicator must be look-ahead free; the registry API must behave."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from baat.indicators import add_indicators, available, compute, get, register
+from baat.indicators import registry as reg
+from tests.conftest import make_candles
+
+# Small parameters so warm-up fits in the synthetic data.
+TEST_PARAMS = {"sr_nearest": {"lookback": 200}}
+
+
+@pytest.fixture(scope="module")
+def df():
+    return make_candles(n=700, freq="1h", seed=5)
+
+
+@pytest.mark.parametrize("name", sorted(available()))
+def test_indicator_has_no_look_ahead(df, name):
+    """Scramble every candle after `pos`: values up to `pos` must not change."""
+    params = TEST_PARAMS.get(name, {})
+    pos = 450
+    future = make_candles(n=len(df) - pos - 1, freq="1h", seed=99)
+    # different factor per column, so ratios between columns change too
+    factors = np.r_[[2.0] * 4, np.linspace(3.0, 0.4, df.shape[1] - 4)]
+    fut = (future * factors).set_axis(df.index[pos + 1:])
+    fut["trades"] = fut["trades"].round().astype("int64")
+    scrambled = pd.concat([df.iloc[: pos + 1], fut])
+    a = compute(df, name, **params)
+    b = compute(scrambled, name, **params)
+    pd.testing.assert_frame_equal(a.iloc[: pos + 1], b.iloc[: pos + 1])
+    assert not a.iloc[pos + 1:].equals(b.iloc[pos + 1:]), "indicator ignores new data?"
+
+
+@pytest.mark.parametrize("name", sorted(available()))
+def test_indicator_produces_values(df, name):
+    out = compute(df, name, **TEST_PARAMS.get(name, {}))
+    assert out.index.equals(df.index)
+    tail = out.iloc[-100:]
+    if name == "sr_nearest":
+        # empty when price is beyond every known level; must be filled most of the time
+        assert tail.notna().mean().min() > 0.5
+    else:
+        assert tail.notna().all().all()
+
+
+def test_compute_rejects_unknown_params(df):
+    with pytest.raises(TypeError, match="unknown parameters"):
+        compute(df, "ema", lenght=5)
+    with pytest.raises(KeyError, match="Unknown indicator"):
+        compute(df, "nope")
+
+
+def test_add_indicators_names_columns(df):
+    out = add_indicators(df, ["obv", ("ema", {"length": 9}), ("ema", {"length": 21}), "macd"])
+    assert {"obv", "ema_9", "ema_21", "macd", "macd_signal", "macd_hist"} <= set(out.columns)
+    with pytest.raises(ValueError, match="Duplicate"):
+        add_indicators(df, ["ema", "ema"])
+
+
+def test_register_custom_indicator(df):
+    @register("_test_range", "high minus low", scale=1.0)
+    def _range(d, scale):
+        return ((d["high"] - d["low"]) * scale).rename("range")
+    try:
+        out = compute(df, "_test_range", scale=2.0)
+        assert out["range"].iloc[0] == pytest.approx(2 * (df["high"].iloc[0] - df["low"].iloc[0]))
+        with pytest.raises(ValueError, match="already registered"):
+            register("_test_range")(lambda d: d["close"])
+    finally:
+        reg._REGISTRY.pop("_test_range")

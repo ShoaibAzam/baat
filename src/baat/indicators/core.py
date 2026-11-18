@@ -68,3 +68,64 @@ def vwap(df: pd.DataFrame, anchor: str = "D") -> pd.Series:
     pv = (tp * df["volume"]).groupby(groups).cumsum()
     v = df["volume"].groupby(groups).cumsum()
     return (pv / v).rename("vwap")
+
+
+def sma(close: pd.Series, length: int) -> pd.Series:
+    """Simple moving average."""
+    return close.rolling(length).mean().rename(f"sma_{length}")
+
+
+def obv(df: pd.DataFrame) -> pd.Series:
+    """On-Balance Volume: running total of volume, added on up closes and subtracted on down closes.
+
+    The first value is NaN (no previous close), matching pandas-ta.
+    """
+    signed = np.sign(df["close"].diff()) * df["volume"]
+    return signed.cumsum().rename("obv")
+
+
+def macd(close: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9) -> pd.DataFrame:
+    """MACD line (fast EMA - slow EMA), its signal EMA, and the histogram (line - signal)."""
+    line = ema(close, fast) - ema(close, slow)
+    valid = line.dropna()
+    sig = pd.Series(np.nan, index=close.index)
+    if len(valid) >= signal:
+        sig.loc[valid.index] = ema(valid, signal).to_numpy()
+    return pd.DataFrame({"macd": line, "macd_signal": sig, "macd_hist": line - sig})
+
+
+def bollinger(close: pd.Series, length: int = 20, std: float = 2.0) -> pd.DataFrame:
+    """Bollinger Bands: SMA +/- ``std`` rolling standard deviations (sample std, ddof=1)."""
+    mid = close.rolling(length).mean()
+    dev = close.rolling(length).std(ddof=1)
+    return pd.DataFrame({"bb_lower": mid - std * dev, "bb_mid": mid, "bb_upper": mid + std * dev})
+
+
+def adx(df: pd.DataFrame, length: int = 14) -> pd.DataFrame:
+    """Average Directional Index with +DI/-DI (Wilder smoothing).
+
+    ``adx`` measures trend strength (roughly: above 25 = trending, below 20 =
+    ranging); ``plus_di`` > ``minus_di`` means the trend is up.
+    """
+    up = df["high"].diff()
+    down = -df["low"].diff()
+    plus_dm = ((up > down) & (up > 0)) * up
+    minus_dm = ((down > up) & (down > 0)) * down
+    a = atr(df, length)
+    plus_di = 100 * _rma(plus_dm, length) / a
+    minus_di = 100 * _rma(minus_dm, length) / a
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di)
+    return pd.DataFrame({"adx": _rma(dx, length), "plus_di": plus_di, "minus_di": minus_di})
+
+
+def taker_buy_ratio(df: pd.DataFrame, length: int = 1) -> pd.Series:
+    """Share of volume where the aggressor was a buyer (0-1), summed over ``length`` candles.
+
+    Above 0.5 means buyers were lifting offers more than sellers were hitting
+    bids. Needs the ``taker_buy_base`` column (Binance data has it).
+    """
+    if "taker_buy_base" not in df.columns:
+        raise ValueError("taker_buy_ratio needs the taker_buy_base column")
+    buy = df["taker_buy_base"].rolling(length).sum()
+    vol = df["volume"].rolling(length).sum()
+    return (buy / vol).rename(f"taker_buy_ratio_{length}")

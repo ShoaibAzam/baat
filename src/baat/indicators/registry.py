@@ -1,0 +1,160 @@
+"""Plug-in registry: every indicator is available by name with the same call.
+
+    from baat.indicators import compute, add_indicators, available
+
+    compute(df, "obv")                       # -> DataFrame with column "obv"
+    compute(df, "ema", length=50)            # -> column "ema_50"
+    df2 = add_indicators(df, ["obv", ("ema", {"length": 50}), ("rsi", {"length": 14})])
+
+Contract for every indicator (checked by tests for all registered ones):
+
+- takes the canonical candle frame (plus keyword parameters) and returns
+  values on the same index;
+- the value at row ``t`` uses only candles up to and including ``t``, so it
+  is known when candle ``t`` closes and can be acted on at the next open.
+
+To add one, write a function and decorate it with ``@register(...)``.
+"""
+
+from dataclasses import dataclass, field
+from typing import Callable
+
+import pandas as pd
+
+from . import core
+
+
+@dataclass(frozen=True)
+class IndicatorSpec:
+    name: str
+    func: Callable[..., pd.Series | pd.DataFrame]
+    defaults: dict = field(default_factory=dict)
+    description: str = ""
+
+
+_REGISTRY: dict[str, IndicatorSpec] = {}
+
+
+def register(name: str, description: str = "", **defaults):
+    """Decorator adding ``func(df, **params)`` to the registry under ``name``."""
+    def wrap(func):
+        if name in _REGISTRY:
+            raise ValueError(f"Indicator {name!r} is already registered")
+        _REGISTRY[name] = IndicatorSpec(name, func, dict(defaults), description)
+        return func
+    return wrap
+
+
+def get(name: str) -> IndicatorSpec:
+    try:
+        return _REGISTRY[name]
+    except KeyError:
+        raise KeyError(f"Unknown indicator {name!r}; available: {sorted(_REGISTRY)}") from None
+
+
+def available() -> dict[str, str]:
+    """Registered indicator names with their descriptions and default parameters."""
+    return {n: f"{s.description} (defaults: {s.defaults})" for n, s in sorted(_REGISTRY.items())}
+
+
+def compute(df: pd.DataFrame, name: str, **params) -> pd.DataFrame:
+    """Compute a registered indicator; always returns a DataFrame on ``df.index``."""
+    spec = get(name)
+    unknown = set(params) - set(spec.defaults)
+    if unknown:
+        raise TypeError(f"{name} got unknown parameters {sorted(unknown)}; accepts {sorted(spec.defaults)}")
+    out = spec.func(df, **{**spec.defaults, **params})
+    if isinstance(out, pd.Series):
+        out = out.to_frame(out.name or name)
+    if not out.index.equals(df.index):
+        raise ValueError(f"Indicator {name} returned a different index")
+    return out
+
+
+def add_indicators(df: pd.DataFrame, specs) -> pd.DataFrame:
+    """Return ``df`` with indicator columns appended.
+
+    ``specs`` items are a name (``"obv"``) or ``(name, {params})``.
+    """
+    frames = [df]
+    for item in specs:
+        name, params = (item, {}) if isinstance(item, str) else item
+        frames.append(compute(df, name, **params))
+    out = pd.concat(frames, axis=1)
+    dupes = out.columns[out.columns.duplicated()].tolist()
+    if dupes:
+        raise ValueError(f"Duplicate indicator columns {dupes}; use different parameters")
+    return out
+
+
+# --- built-in indicators ---------------------------------------------------------
+
+@register("sma", "Simple moving average of close", length=20)
+def _sma(df, length):
+    return core.sma(df["close"], length)
+
+
+@register("ema", "Exponential moving average of close", length=20)
+def _ema(df, length):
+    return core.ema(df["close"], length)
+
+
+@register("rsi", "Relative Strength Index (0-100)", length=14)
+def _rsi(df, length):
+    return core.rsi(df["close"], length)
+
+
+@register("atr", "Average True Range (Wilder)", length=14)
+def _atr(df, length):
+    return core.atr(df, length)
+
+
+@register("vwap", "VWAP of typical price, reset daily (UTC)", anchor="D")
+def _vwap(df, anchor):
+    return core.vwap(df, anchor)
+
+
+@register("obv", "On-Balance Volume")
+def _obv(df):
+    return core.obv(df)
+
+
+@register("macd", "MACD line, signal and histogram", fast=12, slow=26, signal=9)
+def _macd(df, fast, slow, signal):
+    return core.macd(df["close"], fast, slow, signal)
+
+
+@register("bollinger", "Bollinger Bands (lower, mid, upper)", length=20, std=2.0)
+def _bollinger(df, length, std):
+    return core.bollinger(df["close"], length, std)
+
+
+@register("adx", "Trend strength (ADX) with +DI / -DI", length=14)
+def _adx(df, length):
+    return core.adx(df, length)
+
+
+@register("taker_buy_ratio", "Share of volume bought by takers (0-1)", length=1)
+def _taker_buy_ratio(df, length):
+    return core.taker_buy_ratio(df, length)
+
+
+@register("volume_sma", "Simple moving average of volume", length=20)
+def _volume_sma(df, length):
+    return df["volume"].rolling(length).mean().rename(f"volume_sma_{length}")
+
+
+@register("sr_nearest", "Nearest causal S/R level below and above the close",
+          lookback=720, top=5, pivot_order=8, atr_mult=0.15)
+def _sr_nearest(df, lookback, top, pivot_order, atr_mult):
+    from ..levels import rolling_levels  # imported here to avoid a circular import
+
+    lv = rolling_levels(df, lookback=lookback, pivot_order=pivot_order, atr_mult=atr_mult, top=top)
+    close = df["close"].reindex(lv["asof"]).to_numpy()
+    lv = lv.assign(close=close)
+    below = lv[lv["price"] <= lv["close"]].sort_values("price").groupby("asof").last()
+    above = lv[lv["price"] > lv["close"]].sort_values("price").groupby("asof").first()
+    return pd.DataFrame({
+        "sr_support": below["price"], "sr_support_rank": below["rank"],
+        "sr_resistance": above["price"], "sr_resistance_rank": above["rank"],
+    }).reindex(df.index)
