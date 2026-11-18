@@ -8,8 +8,14 @@ Each detector returns one row per pattern instance:
     pattern      name, e.g. "double bottom"
     points       the pattern's key (position, price) points, for charts
     neckline     the trigger price, where the pattern has one
+    stop_level   where the pattern is invalidated (a natural stop)
+    target_level measured-move target (pattern height projected from the breakout)
+    start_pos    first candle of the pattern (for charts)
+    lines        line segments to draw, [((pos0, price0), (pos1, price1)), ...]
+    curve        optional list of (pos, price) for a smooth shape (e.g. the cup)
 
-The trade (or the accuracy test) enters at the next candle's open.
+The trade (or the accuracy test) enters at the next candle's open. More
+patterns (cup and handle, flags, wedges, triangles) live in ``shapes.py``.
 Patterns:
 
 - **double bottom / top**: two swing lows within ``tol_atr`` ATR of each
@@ -35,7 +41,8 @@ import pandas as pd
 from ..indicators import atr
 from ..levels import zigzag
 
-PATTERN_COLUMNS = ["pattern", "signal_pos", "signal_time", "direction", "neckline", "points"]
+PATTERN_COLUMNS = ["pattern", "signal_pos", "signal_time", "direction", "neckline", "stop_level",
+                   "target_level", "start_pos", "points", "lines", "curve"]
 
 
 def _trigger(c, l, h, start, wait, neckline, invalid, direction):
@@ -75,10 +82,13 @@ def double_patterns(df: pd.DataFrame, swings: pd.DataFrame, tol_atr: float = 0.5
         k = _trigger(c, l, h, int(b.confirmed_index), max_wait, m.price, invalid, d)
         if k is None:
             continue
+        height = abs(m.price - invalid)
         rows.append({"pattern": "double bottom" if d > 0 else "double top", "signal_pos": k,
-                     "direction": d, "neckline": m.price,
+                     "direction": d, "neckline": m.price, "stop_level": invalid,
+                     "target_level": m.price + d * height, "start_pos": int(a["index"]),
                      "points": [(int(a["index"]), a.price), (int(m["index"]), m.price),
-                                (int(b["index"]), b.price)]})
+                                (int(b["index"]), b.price)],
+                     "lines": [((int(a["index"]), m.price), (k, m.price))]})
     return _finish(df, rows)
 
 
@@ -103,8 +113,10 @@ def head_shoulders(df: pd.DataFrame, swings: pd.DataFrame, tol_atr: float = 1.0,
         if k is None:
             continue
         rows.append({"pattern": "inverse head and shoulders" if d > 0 else "head and shoulders",
-                     "signal_pos": k, "direction": d, "neckline": neck,
-                     "points": [(int(x["index"]), x.price) for x in (p1, n1, hd, n2, p3)]})
+                     "signal_pos": k, "direction": d, "neckline": neck, "stop_level": hd.price,
+                     "target_level": neck + d * abs(neck - hd.price), "start_pos": int(p1["index"]),
+                     "points": [(int(x["index"]), x.price) for x in (p1, n1, hd, n2, p3)],
+                     "lines": [((int(n1["index"]), neck), (k, neck))]})
     return _finish(df, rows)
 
 
@@ -128,34 +140,82 @@ def springs(df: pd.DataFrame, range_len: int = 48, max_range_atr: float = 6.0, v
             if k - last < gap:
                 continue
             last = k
+            top, bot = float(rng_hi.iloc[k]), float(rng_lo.iloc[k])
             rows.append({"pattern": name, "signal_pos": int(k), "direction": d,
                          "neckline": float(edge.iloc[k]),
-                         "points": [(int(k - range_len), float(rng_hi.iloc[k])),
-                                    (int(k - range_len), float(rng_lo.iloc[k])), (int(k), float(edge.iloc[k]))]})
+                         "stop_level": float(df["low"].iloc[k] if d > 0 else df["high"].iloc[k]),
+                         "target_level": top if d > 0 else bot, "start_pos": int(k - range_len),
+                         "points": [(int(k), float(df["low"].iloc[k] if d > 0 else df["high"].iloc[k]))],
+                         "lines": [((int(k - range_len), top), (int(k), top)),
+                                   ((int(k - range_len), bot), (int(k), bot))]})
     return _finish(df, rows)
 
 
+def mirror_df(df: pd.DataFrame) -> pd.DataFrame:
+    """Price-negated copy: a bearish pattern becomes the bullish one (ATR is unchanged)."""
+    m = df.copy()
+    m["open"], m["close"] = -df["open"], -df["close"]
+    m["high"], m["low"] = -df["low"], -df["high"]
+    if "taker_buy_base" in df:
+        m["taker_buy_base"] = df["volume"] - df["taker_buy_base"]
+    return m
+
+
+def mirror_swings(swings: pd.DataFrame) -> pd.DataFrame:
+    m = swings.copy()
+    m["price"] = -m["price"]
+    m["type"] = m["type"].map({"high": "low", "low": "high"})
+    return m
+
+
+def unmirror(out: pd.DataFrame, rename: dict) -> pd.DataFrame:
+    """Map detections found on the mirrored data back to real prices."""
+    if out.empty:
+        return out
+    o = out.copy()
+    for col in ("neckline", "stop_level", "target_level"):
+        o[col] = -o[col]
+    o["direction"] = -o["direction"]
+    o["pattern"] = o["pattern"].map(lambda x: rename.get(x, x))
+    o["points"] = o["points"].map(lambda pts: [(p, -v) for p, v in pts])
+    o["lines"] = o["lines"].map(lambda ls: [((a, -u), (b, -v)) for (a, u), (b, v) in ls])
+    o["curve"] = o["curve"].map(lambda cv: None if cv is None else [(p, -v) for p, v in cv])
+    return o
+
+
 def _finish(df, rows):
+    for r in rows:
+        r.setdefault("curve", None)
+        r.setdefault("lines", [])
     out = pd.DataFrame(rows, columns=[c for c in PATTERN_COLUMNS if c != "signal_time"])
     out.insert(2, "signal_time", df.index[out["signal_pos"].astype(int)] if len(out) else pd.DatetimeIndex([]))
     out = out.drop_duplicates(subset=["pattern", "signal_pos"])
     return out.sort_values("signal_pos", kind="stable").reset_index(drop=True)
 
 
+def _shapes():
+    from . import shapes
+    return {"cup_handle": shapes.cup_and_handle, "flag": shapes.flags, "converging": shapes.converging}
+
+
 PATTERNS = {
     "double": double_patterns,
     "head_shoulders": head_shoulders,
     "spring": springs,
+    "cup_handle": None,      # filled lazily from shapes.py (avoids a circular import)
+    "flag": None,
+    "converging": None,      # wedges and triangles
 }
 
 
 def detect(df: pd.DataFrame, family: str, k_atr: float = 3.0, swings: pd.DataFrame | None = None,
            **params) -> pd.DataFrame:
-    """Run one pattern family ('double', 'head_shoulders', 'spring')."""
+    """Run one pattern family: double, head_shoulders, spring, cup_handle, flag, converging."""
     if family not in PATTERNS:
         raise ValueError(f"family must be one of {list(PATTERNS)}")
     if family == "spring":
         return springs(df, **params)
     if swings is None:
         swings = zigzag(df, k_atr=k_atr)
-    return PATTERNS[family](df, swings, **params)
+    func = PATTERNS[family] or _shapes()[family]
+    return func(df, swings, **params)

@@ -1,0 +1,98 @@
+"""Constructed examples and look-ahead checks for cup and handle, flags, wedges and triangles."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from baat.levels import zigzag
+from baat.patterns import converging, cup_and_handle, detect, flags
+from baat.patterns.detectors import mirror_df
+from tests.conftest import make_candles
+from tests.test_patterns import from_closes, path
+
+
+def test_cup_and_handle():
+    up = list(np.linspace(100, 110, 21))[1:]
+    t = np.linspace(0, 1, 81)
+    cup = list(110 - 15 * np.sin(np.pi * t))[1:]
+    handle = list(np.linspace(110, 106, 9))[1:]
+    breakout = list(np.linspace(106, 114, 17))[1:]
+    df = from_closes([100.0] * 20 + up + cup + handle + breakout)
+    out = cup_and_handle(df, zigzag(df, k_atr=3.0))
+    ch = out[out["pattern"] == "cup and handle"]
+    assert len(ch) == 1
+    e = ch.iloc[0]
+    assert e.direction == 1 and df["close"].iloc[e.signal_pos] > e.neckline
+    assert e.stop_level < e.neckline < e.target_level
+    assert e.target_level - e.neckline == pytest.approx(e.neckline - df["low"].iloc[40:121].min(), rel=0.05)
+    assert len(e.curve) == 25
+
+
+def test_v_shape_is_not_a_cup():
+    up = list(np.linspace(100, 110, 21))[1:]
+    v = list(np.linspace(110, 95, 41))[1:] + list(np.linspace(95, 110, 41))[1:]
+    handle = list(np.linspace(110, 106, 9))[1:]
+    breakout = list(np.linspace(106, 114, 17))[1:]
+    df = from_closes([100.0] * 20 + up + v + handle + breakout)
+    out = cup_and_handle(df, zigzag(df, k_atr=3.0))
+    assert out[out["pattern"] == "cup and handle"].empty
+
+
+def test_bull_flag_and_bear_mirror():
+    pole = list(np.linspace(100, 110, 7))[1:]
+    zig = [110 - 0.25 * i + (0.3 if i % 2 else -0.3) for i in range(1, 13)]
+    breakout = list(np.linspace(zig[-1], 113, 6))[1:]
+    closes = [100.0] * 30 + pole + zig + breakout
+    df = from_closes(closes)
+    out = flags(df, zigzag(df, k_atr=2.0))
+    bull = out[out["pattern"].isin(["bull flag", "bull pennant"])]
+    assert len(bull) >= 1
+    e = bull.iloc[0]
+    assert e.direction == 1 and e.stop_level < e.neckline
+    # the exact mirror image is a bear flag at the same candle
+    mdf = mirror_df(df)
+    mout = flags(mdf, zigzag(mdf, k_atr=2.0))
+    bear = mout[mout["pattern"].isin(["bear flag", "bear pennant"])]
+    assert e.signal_pos in set(bear["signal_pos"])
+
+
+def test_ascending_triangle():
+    df = from_closes([100.0] * 20 + path(110, 100, 110.1, 103, 109.9, 106, 113, start=100.0))
+    out = converging(df, zigzag(df, k_atr=3.0))
+    asc = out[out["pattern"] == "ascending triangle"]
+    assert len(asc) == 1 and asc.iloc[0].direction == 1
+    e = asc.iloc[0]
+    assert df["close"].iloc[e.signal_pos] > e.neckline and e.target_level > e.neckline
+
+
+def test_falling_wedge():
+    df = from_closes([105.0] * 20 + path(112, 100, 108, 98, 104, 96.5, 110, start=105.0))
+    out = converging(df, zigzag(df, k_atr=3.0))
+    fw = out[out["pattern"] == "falling wedge"]
+    assert len(fw) >= 1 and (fw["direction"] == 1).all()
+
+
+@pytest.mark.parametrize("family", ["cup_handle", "flag", "converging"])
+def test_shapes_have_no_look_ahead(family):
+    df = make_candles(n=4000, freq="15min", seed=33)
+    pos = 2600
+    scrambled = df.copy()
+    scrambled.iloc[pos + 1:, :5] = scrambled.iloc[pos + 1:, :5].to_numpy()[::-1]
+    a = detect(df, family, k_atr=2.0)
+    b = detect(scrambled, family, k_atr=2.0)
+    cols = ["pattern", "signal_pos", "direction", "neckline", "stop_level", "target_level"]
+    pd.testing.assert_frame_equal(a.loc[a.signal_pos <= pos, cols].reset_index(drop=True),
+                                  b.loc[b.signal_pos <= pos, cols].reset_index(drop=True))
+
+
+@pytest.mark.parametrize("family", ["double", "head_shoulders", "spring", "cup_handle", "flag", "converging"])
+def test_standard_columns(family):
+    df = make_candles(n=3000, freq="15min", seed=4)
+    df["taker_buy_base"] = df["volume"] * 0.55
+    out = detect(df, family, k_atr=2.0)
+    for col in ["stop_level", "target_level", "start_pos", "lines", "curve"]:
+        assert col in out.columns
+    if len(out):
+        d = out["direction"]
+        assert ((out["target_level"] - out["neckline"]) * d > 0).all() or family == "spring"
+        assert (out["start_pos"] <= out["signal_pos"]).all()
