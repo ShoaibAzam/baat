@@ -12,6 +12,8 @@ by a random distance) shows what to expect by chance.
 """
 
 from .touches import find_touches, resolve_touches
-from .study import EdgeStudy, run_edge_study, summarize
+from .events import EVENTS, find_events
+from .study import EdgeStudy, run_edge_study, run_event_study, summarize
 
-__all__ = ["find_touches", "resolve_touches", "EdgeStudy", "run_edge_study", "summarize"]
+__all__ = ["find_touches", "resolve_touches", "EdgeStudy", "run_edge_study", "summarize",
+           "EVENTS", "find_events", "run_event_study"]

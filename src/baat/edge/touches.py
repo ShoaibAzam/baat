@@ -99,8 +99,14 @@ def resolve_touches(
 
     ``r`` is the result in units of the stop distance: ``target/stop`` for a
     hit, ``-1`` for a miss, and the close-to-level move for a timeout.
+
+    If the candidates carry ``entry_pos`` and ``entry_price`` (events entered
+    at the next candle's open, see ``find_events``), those are the reference
+    instead: scanning starts at the entry candle and both target and stop
+    count there (the open comes first; if both are reached, it's a miss).
     """
     high, low, close = (df[c].to_numpy(float) for c in ("high", "low", "close"))
+    next_open = "entry_pos" in candidates.columns
     n = len(df)
     rows = []
     active: list[tuple[float, int]] = []  # (level, last candle of the event)
@@ -113,15 +119,16 @@ def resolve_touches(
             continue
 
         d = c.direction
-        target = c.level + d * target_atr * c.atr
-        stop = c.level - d * stop_atr * c.atr
-        last = min(t + horizon - 1, n - 1)
+        start, ref = (int(c.entry_pos), float(c.entry_price)) if next_open else (t, c.level)
+        target = ref + d * target_atr * c.atr
+        stop = ref - d * stop_atr * c.atr
+        last = min(start + horizon - 1, n - 1)
         outcome, end, exit_price = None, last, np.nan
-        for k in range(t, last + 1):
+        for k in range(start, last + 1):
             hit_stop = low[k] <= stop if d > 0 else high[k] >= stop
-            # On the touch candle the move toward the level usually came first,
-            # so a target reached on that candle doesn't count.
-            hit_target = k > t and (high[k] >= target if d > 0 else low[k] <= target)
+            # At-the-level mode: on the touch candle the move toward the level
+            # usually came first, so a target reached on that candle doesn't count.
+            hit_target = (next_open or k > t) and (high[k] >= target if d > 0 else low[k] <= target)
             if hit_stop:
                 outcome, end, exit_price = "miss", k, stop
                 break
@@ -129,7 +136,7 @@ def resolve_touches(
                 outcome, end, exit_price = "hit", k, target
                 break
         if outcome is None:
-            if t + horizon - 1 <= n - 1:
+            if start + horizon - 1 <= n - 1:
                 outcome, exit_price = "timeout", close[last]
             else:
                 outcome, exit_price = "open", close[last]
@@ -139,16 +146,18 @@ def resolve_touches(
         elif outcome == "miss":
             r = -1.0
         else:
-            r = float(np.clip(d * (exit_price - c.level) / (stop_atr * c.atr), -1.0, target_atr / stop_atr))
+            r = float(np.clip(d * (exit_price - ref) / (stop_atr * c.atr), -1.0, target_atr / stop_atr))
 
         rows.append({
             **c._asdict(),
+            "entry_time": df.index[start], "entry_ref": ref,
             "target": target, "stop": stop, "outcome": outcome,
             "end_pos": end, "end_time": df.index[end], "exit_price": exit_price,
-            "candles": end - t + 1, "r": r,
+            "candles": end - start + 1, "r": r,
         })
         active.append((c.level, end))
 
-    cols = CANDIDATE_COLUMNS + ["target", "stop", "outcome", "end_pos", "end_time",
-                                "exit_price", "candles", "r"]
+    base = list(candidates.columns) if len(candidates.columns) else CANDIDATE_COLUMNS
+    cols = base + ["entry_time", "entry_ref", "target", "stop", "outcome", "end_pos", "end_time",
+                   "exit_price", "candles", "r"]
     return pd.DataFrame(rows, columns=cols)

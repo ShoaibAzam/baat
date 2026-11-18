@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 
 from ..indicators import atr
-from ..levels import rolling_levels
+from ..levels import rolling_levels, round_levels
+from .events import EVENTS, find_events
 from .touches import find_touches, resolve_touches
 
 
@@ -134,4 +135,65 @@ def run_edge_study(
         fake = fake[~np.isnan(fake["price"])]
         ev = _events(df, fake, touch_atr, target_atr, stop_atr, horizon, from_pos)
         rows.append({"run": i, "shift_atr": shift, **summarize(ev, target_atr, stop_atr)})
+    return EdgeStudy(events=events, summary=summary, placebo=pd.DataFrame(rows), params=params)
+
+
+def run_event_study(
+    df: pd.DataFrame,
+    event: str,
+    levels: str | pd.DataFrame = "pivots",
+    start=None,
+    lookback: int = 720,
+    top: int = 5,
+    round_step: float = 1000.0,
+    sweep_atr: float = 0.1,
+    break_atr: float = 0.1,
+    target_atr: float = 2.0,
+    stop_atr: float = 1.0,
+    horizon: int = 48,
+    placebo_runs: int = 200,
+    placebo_shift: tuple[float, float] = (1.0, 4.0),
+    seed: int = 0,
+) -> EdgeStudy:
+    """Measure one event type (bounce, sweep or break) at pivot or round-number levels.
+
+    Entries are at the open after the event candle, so the result is what a
+    strategy acting on the close could have got. Placebo runs shift every
+    level by the same random 1-4 ATR and repeat the measurement.
+    """
+    if event not in EVENTS:
+        raise ValueError(f"event must be one of {EVENTS}")
+    if isinstance(levels, str):
+        if levels == "pivots":
+            lv = rolling_levels(df, lookback=lookback, top=top)
+        elif levels == "round":
+            lv = round_levels(df, step=round_step)
+        else:
+            raise ValueError("levels must be 'pivots', 'round' or a DataFrame")
+        kind = levels
+    else:
+        lv, kind = levels, "custom"
+    from_pos = 0 if start is None else int(df.index.searchsorted(
+        pd.Timestamp(start).tz_localize("UTC") if pd.Timestamp(start).tz is None else pd.Timestamp(start)))
+
+    def measure(level_table):
+        cands = find_events(df, level_table, event, sweep_atr=sweep_atr, break_atr=break_atr)
+        cands = cands[cands["touch_pos"] >= from_pos]
+        return resolve_touches(df, cands, target_atr=target_atr, stop_atr=stop_atr, horizon=horizon)
+
+    events = measure(lv)
+    events["known_since"] = _known_since(df, lv, events)
+    summary = summarize(events, target_atr, stop_atr)
+
+    rng = np.random.default_rng(seed)
+    atr_at = atr(df).reindex(lv["asof"]).to_numpy()
+    rows = []
+    for i in range(placebo_runs):
+        shift = rng.uniform(*placebo_shift) * rng.choice([-1, 1])
+        fake = lv.assign(price=lv["price"].to_numpy() + shift * atr_at)
+        fake = fake[~np.isnan(fake["price"])]
+        rows.append({"run": i, "shift_atr": shift, **summarize(measure(fake), target_atr, stop_atr)})
+    params = dict(event=event, levels=kind, lookback=lookback, top=top, round_step=round_step,
+                  sweep_atr=sweep_atr, break_atr=break_atr, target_atr=target_atr, stop_atr=stop_atr,
+                  horizon=horizon, placebo_runs=placebo_runs, seed=seed)
     return EdgeStudy(events=events, summary=summary, placebo=pd.DataFrame(rows), params=params)

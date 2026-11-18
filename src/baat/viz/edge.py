@@ -53,15 +53,18 @@ def touch_chart(
             sub = ev[ev["outcome"] == outcome]
             if sub.empty:
                 continue
+            # outcome measured from the entry (the level, or the next open for events)
+            e_time = sub["entry_time"] if "entry_time" in sub else sub["touch_time"]
+            e_ref = sub["entry_ref"] if "entry_ref" in sub else sub["level"]
             # target/stop ticks over the life of each event
             for col, dash in [("target", "dash"), ("stop", "dot")]:
-                tx, ty = _segments(sub["touch_time"], sub[col], sub["end_time"], sub[col])
+                tx, ty = _segments(e_time, sub[col], sub["end_time"], sub[col])
                 fig.add_trace(go.Scatter(
                     x=tx, y=ty, mode="lines", showlegend=False, hoverinfo="skip",
                     line=dict(color=color, width=0.8, dash=dash), opacity=0.35,
                     legendgroup=outcome,
                 ))
-            lx, ly = _segments(sub["touch_time"], sub["level"], sub["end_time"], sub["exit_price"])
+            lx, ly = _segments(e_time, e_ref, sub["end_time"], sub["exit_price"])
             fig.add_trace(go.Scatter(
                 x=lx, y=ly, mode="lines", name=label, legendgroup=outcome,
                 line=dict(color=color, width=2.5), hoverinfo="skip",
@@ -78,7 +81,7 @@ def touch_chart(
                 x=sub["touch_time"], y=sub["level"], mode="markers", name=label,
                 legendgroup=outcome, showlegend=False, hovertext=hover, hoverinfo="text",
                 marker=dict(
-                    symbol=["triangle-up" if s == "support" else "triangle-down" for s in sub["side"]],
+                    symbol=["triangle-up" if d > 0 else "triangle-down" for d in sub["direction"]],
                     size=12, color=color, line=dict(width=1, color="white"),
                 ),
             ))
