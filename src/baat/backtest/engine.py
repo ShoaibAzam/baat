@@ -11,10 +11,19 @@ from .strategy import SIGNAL_COLUMNS
 
 DIRECTIONS = {"both": (True, True), "long": (True, False), "short": (False, True)}
 
+# Optional float columns a strategy may add to its signals:
+#   *_entry_price   price for a limit entry (used when risk.entry == "limit")
+#   *_stop_level    reference level for LevelStop (e.g. the support under a long)
+#   *_target_level  reference level for LevelTarget (e.g. the next resistance)
+PRICE_COLUMNS = [
+    "long_entry_price", "short_entry_price", "long_stop_level", "short_stop_level",
+    "long_target_level", "short_target_level",
+]
+
 TRADE_COLUMNS = [
-    "side", "entry_time", "entry_price", "exit_time", "exit_price", "qty", "notional",
-    "stop", "target", "exit_reason", "gross_pnl", "fees", "funding", "pnl", "r",
-    "bars", "equity_after",
+    "side", "entry_type", "entry_time", "entry_price", "exit_time", "exit_price", "qty",
+    "notional", "initial_stop", "stop", "target", "exit_reason", "gross_pnl", "fees",
+    "funding", "pnl", "r", "bars", "equity_after",
 ]
 
 
@@ -25,6 +34,7 @@ class BacktestResult:
     trades: pd.DataFrame
     metrics: dict
     params: dict = field(default_factory=dict)
+    events: list = field(default_factory=list)   # account-limit events (daily loss, kill switch)
 
 
 def _funding_counts(index: pd.DatetimeIndex, hours: int) -> np.ndarray:
@@ -51,17 +61,23 @@ def run_backtest(
     start : first candle that may trade (open time); earlier candles only
         warm up indicators. Default: the first candle.
 
-    Rules:
-    - entries and signal exits fill at the next candle's open, plus slippage,
-      paying the taker fee;
-    - the stop fills at the stop price (or the open, if the candle gaps past
-      it), plus slippage, taker fee;
-    - the target is a resting limit order: fills at the target (or a better
-      open), maker fee, no slippage;
-    - if a candle reaches both stop and target, the stop is assumed first;
-    - funding (futures) is charged on the position value at each funding
-      time while a position is open;
-    - an open position is closed at the last candle's close.
+    Order of events in each candle:
+
+    1. At the open, act on the previous candle's signals: exit signals and
+       time exits close the position (market, taker fee, slippage); entry
+       signals open a market position, or place a limit order when
+       ``risk.entry == "limit"`` and the strategy supplies an entry price.
+    2. A resting limit order fills if price reaches it (at the limit price,
+       or at the open if the candle opens beyond it), maker fee, no slippage.
+    3. Funding (futures) at each funding time inside the candle.
+    4. Stop and target: the stop fills at the stop price (or the open if the
+       candle gaps past it), plus slippage, taker fee; the target fills as a
+       maker order. A candle reaching both counts as a stop. On the candle a
+       limit order fills, only the stop is checked (we can't tell whether
+       the target was reached before or after the fill).
+    5. At the close: mark to market; apply the account limits (daily loss,
+       kill switch), which close any position at the close; then update the
+       trailing stop / breakeven / time exit for the next candle.
     """
     if direction not in DIRECTIONS:
         raise ValueError(f"direction must be one of {list(DIRECTIONS)}")
@@ -69,16 +85,19 @@ def run_backtest(
     if allow_short and not costs.allows_short:
         raise ValueError(f"{costs.name} doesn't allow shorting; use direction='long' or a futures profile")
 
-    sig = strategy.signals(df)
-    missing = set(SIGNAL_COLUMNS) - set(sig.columns)
-    if missing or not sig.index.equals(df.index):
+    sig_df = strategy.signals(df)
+    missing = set(SIGNAL_COLUMNS) - set(sig_df.columns)
+    if missing or not sig_df.index.equals(df.index):
         raise ValueError(f"{strategy.name}: signals must have columns {SIGNAL_COLUMNS} on df.index")
-    sig = sig[SIGNAL_COLUMNS].fillna(False).astype(bool).to_numpy()
+    sig = sig_df[SIGNAL_COLUMNS].fillna(False).astype(bool).to_numpy()
     LE, LX, SE, SX = range(4)
+    extra = {c: (sig_df[c].to_numpy(float) if c in sig_df.columns else np.full(len(df), np.nan))
+             for c in PRICE_COLUMNS}
 
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     atr_v = atr(df, risk.atr_period).to_numpy()
     fund_n = _funding_counts(df.index, costs.funding_hours) if costs.funding_rate else np.zeros(len(df), int)
+    days = df.index.normalize().asi8
     n = len(df)
     first = start_position(df, start)
 
@@ -86,9 +105,28 @@ def run_backtest(
     balance = float(initial_cash)
     equity = np.full(n, np.nan)
     position = np.zeros(n, dtype=int)
-    trades = []
+    trades, events = [], []
     pos = None
+    pending = None
     halted = False
+    day_blocked = False
+    day_start_equity = balance
+    peak = balance
+
+    def open_position(i, d, price, fee_rate, entry_type, stop, target):
+        nonlocal balance, pos
+        if d * (price - stop) <= 0:   # fill would already be past the stop (gap): skip
+            return
+        if not risk.reward_ok(price, stop, target):
+            return
+        qty = risk.size(balance, price, stop, costs)
+        if qty <= 0:
+            return
+        fee = qty * price * fee_rate
+        balance -= fee
+        pos = {"side": d, "qty": qty, "entry": price, "stop": stop, "initial_stop": stop,
+               "target": target, "i": i, "entry_fee": fee, "funding": 0.0, "type": entry_type,
+               "risk_amount": qty * abs(price - stop), "time_exit": False}
 
     def close(i, price, reason, fee_rate):
         nonlocal balance, pos
@@ -99,41 +137,69 @@ def run_backtest(
         fees = pos["entry_fee"] + fee
         pnl = gross - fees - pos["funding"]
         trades.append({
-            "side": "long" if d > 0 else "short",
+            "side": "long" if d > 0 else "short", "entry_type": pos["type"],
             "entry_time": df.index[pos["i"]], "entry_price": pos["entry"],
             "exit_time": df.index[i], "exit_price": price, "qty": qty,
-            "notional": qty * pos["entry"], "stop": pos["stop"], "target": pos["target"],
-            "exit_reason": reason, "gross_pnl": gross, "fees": fees, "funding": pos["funding"],
-            "pnl": pnl, "r": pnl / pos["risk_amount"] if pos["risk_amount"] else np.nan,
+            "notional": qty * pos["entry"], "initial_stop": pos["initial_stop"],
+            "stop": pos["stop"], "target": pos["target"], "exit_reason": reason,
+            "gross_pnl": gross, "fees": fees, "funding": pos["funding"], "pnl": pnl,
+            "r": pnl / pos["risk_amount"] if pos["risk_amount"] else np.nan,
             "bars": i - pos["i"] + 1, "equity_after": balance,
         })
         pos = None
 
+    def levels(i, d):
+        side = "long" if d > 0 else "short"
+        return extra[f"{side}_stop_level"][i], extra[f"{side}_target_level"][i]
+
     for i in range(first, n):
-        # 1) orders from the previous candle's signals, at this candle's open
+        if i == first or days[i] != days[i - 1]:
+            day_start_equity = equity[i - 1] if i > first else balance
+            day_blocked = False
+        limit_filled_now = False
+
+        # 1) act at the open on the previous candle's signals
         if i > first and not halted:
             if pos is not None:
                 exit_col = LX if pos["side"] > 0 else SX
-                if sig[i - 1, exit_col]:
-                    close(i, o[i] * (1 - pos["side"] * slip), "signal", costs.taker_fee)
-            if pos is not None or np.isnan(atr_v[i - 1]):
-                pass
-            else:
+                if sig[i - 1, exit_col] or pos["time_exit"]:
+                    reason = "signal" if sig[i - 1, exit_col] else "time"
+                    close(i, o[i] * (1 - pos["side"] * slip), reason, costs.taker_fee)
+            if pos is None and not day_blocked and not np.isnan(atr_v[i - 1]):
                 go_long = allow_long and sig[i - 1, LE]
                 go_short = allow_short and sig[i - 1, SE]
                 if go_long != go_short:
                     d = 1 if go_long else -1
-                    entry = o[i] * (1 + d * slip)
-                    stop, target = risk.stop_and_target(entry, d, atr_v[i - 1])
-                    qty = risk.size(balance, entry, stop, costs)
-                    if qty > 0:
-                        fee = qty * entry * costs.taker_fee
-                        balance -= fee
-                        pos = {"side": d, "qty": qty, "entry": entry, "stop": stop,
-                               "target": target, "i": i, "entry_fee": fee, "funding": 0.0,
-                               "risk_amount": qty * abs(entry - stop)}
+                    side = "long" if d > 0 else "short"
+                    limit_px = extra[f"{side}_entry_price"][i - 1]
+                    stop_lv, tgt_lv = levels(i - 1, d)
+                    if risk.entry == "limit" and np.isfinite(limit_px):
+                        pending = {"side": d, "price": limit_px, "expires": i - 1 + risk.limit_bars,
+                                   "atr": atr_v[i - 1], "stop_level": stop_lv, "target_level": tgt_lv}
+                    elif risk.entry == "market":
+                        entry = o[i] * (1 + d * slip)
+                        stop, target = risk.stop_and_target(entry, d, atr_v[i - 1], stop_lv, tgt_lv)
+                        open_position(i, d, entry, costs.taker_fee, "market", stop, target)
 
-        # 2) funding at the funding times inside this candle
+        # 2) resting limit order
+        if pending is not None and pos is None and not halted and not day_blocked:
+            d, px = pending["side"], pending["price"]
+            fill = None
+            if (d > 0 and o[i] <= px) or (d < 0 and o[i] >= px):
+                fill = o[i]
+            elif (d > 0 and l[i] <= px) or (d < 0 and h[i] >= px):
+                fill = px
+            if fill is not None:
+                stop, target = risk.stop_and_target(px, d, pending["atr"], pending["stop_level"],
+                                                    pending["target_level"])
+                open_position(i, d, fill, costs.maker_fee, "limit", stop, target)
+                if pos is not None:
+                    limit_filled_now = "price" if fill == px else "open"
+                pending = None
+        if pending is not None and (i >= pending["expires"] or pos is not None):
+            pending = None
+
+        # 3) funding
         if pos is not None and fund_n[i]:
             amount = pos["qty"] * o[i] * costs.funding_rate * fund_n[i]
             if costs.funding_mode == "signed":
@@ -141,35 +207,69 @@ def run_backtest(
             balance -= amount
             pos["funding"] += amount
 
-        # 3) stop / target inside this candle
+        # 4) stop / target inside the candle
         if pos is not None:
             d, stop, target = pos["side"], pos["stop"], pos["target"]
             stop_hit = l[i] <= stop if d > 0 else h[i] >= stop
-            tgt_hit = target is not None and (h[i] >= target if d > 0 else l[i] <= target)
+            tgt_hit = (target is not None and not limit_filled_now
+                       and (h[i] >= target if d > 0 else l[i] <= target))
             if stop_hit:
                 fill = min(o[i], stop) if d > 0 else max(o[i], stop)
-                close(i, fill * (1 - d * slip), "stop", costs.taker_fee)
+                if limit_filled_now == "price":
+                    fill = stop  # filled on the way down, so the stop came after the open
+                moved = stop != pos["initial_stop"]
+                close(i, fill * (1 - d * slip), "moved_stop" if moved else "stop", costs.taker_fee)
             elif tgt_hit:
                 fill = max(o[i], target) if d > 0 else min(o[i], target)
                 close(i, fill, "target", costs.maker_fee)
 
-        # 4) mark to market at the close
+        # 5) close of the candle
         unreal = 0.0 if pos is None else pos["side"] * pos["qty"] * (c[i] - pos["entry"])
-        equity[i] = balance + unreal
-        position[i] = 0 if pos is None else pos["side"]
-        if equity[i] <= 0 and not halted:
-            halted = True
+        eq = balance + unreal
+        if not halted and risk.max_drawdown is not None and eq <= peak * (1 - risk.max_drawdown):
+            if pos is not None:
+                close(i, c[i] * (1 - pos["side"] * slip), "kill_switch", costs.taker_fee)
+            halted, pending = True, None
+            events.append({"time": df.index[i], "event": "kill_switch", "equity": balance})
+            eq = balance
+        elif (not halted and not day_blocked and risk.max_daily_loss is not None
+              and eq <= day_start_equity * (1 - risk.max_daily_loss)):
+            if pos is not None:
+                close(i, c[i] * (1 - pos["side"] * slip), "daily_loss", costs.taker_fee)
+            day_blocked, pending = True, None
+            events.append({"time": df.index[i], "event": "daily_loss_limit", "equity": balance})
+            eq = balance
+        if eq <= 0 and not halted:
             if pos is not None:
                 close(i, c[i], "account_empty", costs.taker_fee)
-                equity[i] = balance
+            halted, pending = True, None
+            eq = balance
+        equity[i] = eq
+        peak = max(peak, eq)
+        position[i] = 0 if pos is None else pos["side"]
+
+        if pos is not None:
+            d = pos["side"]
+            if risk.max_bars is not None and i - pos["i"] + 1 >= risk.max_bars:
+                pos["time_exit"] = True
+            if risk.trail_atr is not None and not np.isnan(atr_v[i]):
+                cand = c[i] - d * risk.trail_atr * atr_v[i]
+                pos["stop"] = max(pos["stop"], cand) if d > 0 else min(pos["stop"], cand)
+            if risk.breakeven_r is not None:
+                unit_risk = abs(pos["entry"] - pos["initial_stop"])
+                if d * (c[i] - pos["entry"]) >= risk.breakeven_r * unit_risk:
+                    pos["stop"] = max(pos["stop"], pos["entry"]) if d > 0 else min(pos["stop"], pos["entry"])
 
     if pos is not None:
         close(n - 1, c[n - 1] * (1 - pos["side"] * slip), "end_of_data", costs.taker_fee)
         equity[n - 1] = balance
 
-    eq = pd.Series(equity, index=df.index, name="equity").iloc[first:]
+    eq_s = pd.Series(equity, index=df.index, name="equity").iloc[first:]
     posn = pd.Series(position, index=df.index, name="position").iloc[first:]
     tr = pd.DataFrame(trades, columns=TRADE_COLUMNS)
     params = {"strategy": strategy.name, "risk": risk, "costs": costs.name, "cost_model": costs,
               "initial_cash": initial_cash, "direction": direction, "start": df.index[first]}
-    return BacktestResult(eq, posn, tr, compute_metrics(eq, posn, tr, initial_cash), params)
+    metrics = compute_metrics(eq_s, posn, tr, initial_cash)
+    metrics["kill_switch"] = any(e["event"] == "kill_switch" for e in events)
+    metrics["daily_limit_hits"] = sum(e["event"] == "daily_loss_limit" for e in events)
+    return BacktestResult(eq_s, posn, tr, metrics, params, events)

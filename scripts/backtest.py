@@ -25,7 +25,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from baat.backtest import PROFILES, STRATEGIES, Risk, buy_and_hold, random_entry_benchmark, run_backtest
+from dataclasses import replace
+
+from baat.backtest import (
+    PROFILES, STRATEGIES, Risk, buy_and_hold, parse_stop, parse_target, random_entry_benchmark,
+    run_backtest,
+)
 from baat.data import load_ohlcv
 from baat.signals import LIBRARY
 from baat.viz import backtest_chart
@@ -56,10 +61,22 @@ def main() -> None:
     p.add_argument("--profile", default="binance_usdm", choices=sorted(PROFILES), help="fees and exchange rules")
     p.add_argument("--direction", default="both", choices=["both", "long", "short"])
     p.add_argument("--budget", type=float, default=10_000)
-    p.add_argument("--risk", type=float, default=0.01, help="fraction of equity risked per trade")
-    p.add_argument("--stop-atr", type=float, default=1.5)
-    p.add_argument("--target-atr", default="3.0", help="ATR multiple, or 'none'")
-    p.add_argument("--max-leverage", type=float, default=3.0)
+    r = p.add_argument_group("risk (defaults: the strategy's own risk setup, else 1%% risk, "
+                             "ATR 1.5 stop, ATR 3 target, market entry)")
+    r.add_argument("--risk", type=float, help="fraction of equity risked per trade, e.g. 0.01")
+    r.add_argument("--entry", choices=["market", "limit"], help="limit = rest an order at the strategy's price")
+    r.add_argument("--limit-bars", type=int, help="candles a limit order stays open")
+    r.add_argument("--stop", help="atr:1.5 | level:0.25 (beyond the S/R level) | pct:0.02")
+    r.add_argument("--target", help="atr:3 | r:2 (reward/risk) | level (before next level) | none")
+    r.add_argument("--stop-atr", type=float, help="shorthand for --stop atr:N")
+    r.add_argument("--target-atr", help="shorthand for --target atr:N (or 'none')")
+    r.add_argument("--trail-atr", type=float, help="trailing stop distance in ATR")
+    r.add_argument("--breakeven-r", type=float, help="move stop to entry after this many R of profit")
+    r.add_argument("--max-bars", type=int, help="exit after this many candles")
+    r.add_argument("--min-reward-r", type=float, help="skip trades with less reward than this many R")
+    r.add_argument("--daily-loss", type=float, help="stop for the UTC day after this loss, e.g. 0.03")
+    r.add_argument("--max-dd", type=float, help="kill switch: stop for good after this drawdown, e.g. 0.2")
+    r.add_argument("--max-leverage", type=float)
     p.add_argument("--warmup", type=int, default=100, help="candles used only to warm up indicators")
     p.add_argument("--random-runs", type=int, default=50)
     p.add_argument("--out", type=Path, default=Path("output"))
@@ -80,9 +97,19 @@ def main() -> None:
         strategy = ns["strategy"]
     else:
         strategy = ALL_STRATEGIES[args.strategy](**parse_params(args.param))
-    target = None if args.target_atr.lower() == "none" else float(args.target_atr)
-    risk = Risk(risk_per_trade=args.risk, stop_atr=args.stop_atr, target_atr=target,
-                max_leverage=args.max_leverage)
+    risk = getattr(strategy, "default_risk", None) or Risk()
+    changes = {k: v for k, v in {
+        "risk_per_trade": args.risk, "entry": args.entry, "limit_bars": args.limit_bars,
+        "trail_atr": args.trail_atr, "breakeven_r": args.breakeven_r, "max_bars": args.max_bars,
+        "min_reward_r": args.min_reward_r, "max_daily_loss": args.daily_loss,
+        "max_drawdown": args.max_dd, "max_leverage": args.max_leverage,
+    }.items() if v is not None}
+    if args.stop or args.stop_atr is not None:
+        changes["stop"] = parse_stop(args.stop or f"atr:{args.stop_atr}")
+    if args.target or args.target_atr is not None:
+        spec = args.target or ("none" if str(args.target_atr).lower() == "none" else f"atr:{args.target_atr}")
+        changes["target"] = parse_target(spec)
+    risk = replace(risk, **changes)
     costs = PROFILES[args.profile]
     start = df.index[min(args.warmup, len(df) - 1)]
 
@@ -95,9 +122,8 @@ def main() -> None:
     print(f"{strategy.name} on {args.symbol} {args.tf} ({args.split}), {start:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}")
     if hasattr(strategy, "describe"):
         print(strategy.describe())
-    print(f"budget {args.budget:,.0f} USDT, {costs.name} costs, direction {args.direction}, "
-          f"risk {args.risk:.1%}/trade, stop {args.stop_atr} ATR, target {target} ATR, "
-          f"max leverage {args.max_leverage}x\n")
+    print(f"budget {args.budget:,.0f} USDT, {costs.name} costs, direction {args.direction}")
+    print(f"risk: {risk.describe()}\n")
     rows = [
         ("Final value (USDT)", f"{m['final']:,.0f}", f"{bh.iloc[-1]:,.0f}",
          f"{rnd['final'].median():,.0f}" if len(rnd) else "-"),
@@ -120,6 +146,11 @@ def main() -> None:
     if len(rnd):
         beat = (rnd["total_return"] >= m["total_return"]).mean()
         print(f"\n{beat:.0%} of {len(rnd)} random-entry runs did as well or better than the strategy.")
+    print("Exit reasons: " + ", ".join(f"{k} {v}" for k, v in res.trades["exit_reason"].value_counts().items()))
+    for e in res.events[:5]:
+        print(f"Account limit: {e['event']} at {e['time']:%Y-%m-%d %H:%M} (equity {e['equity']:,.0f})")
+    if len(res.events) > 5:
+        print(f"... {len(res.events) - 5} more account-limit events")
 
     args.out.mkdir(parents=True, exist_ok=True)
     stem = f"backtest-{strategy.name}-{args.symbol}-{args.tf}-{args.split}"
@@ -130,7 +161,7 @@ def main() -> None:
                f"({m['total_return']:+.1%}), max drawdown {m['max_drawdown']:.1%}"),
         subtitle=(f"{m['trades']} trades, win rate {m['win_rate']:.0%}, fees+funding "
                   f"{m['fees'] + m['funding']:,.0f} USDT. Buy & hold {bh.iloc[-1] / args.budget - 1:+.1%}. "
-                  f"Costs: {costs.name}, risk {args.risk:.1%} per trade."),
+                  f"Costs: {costs.name}. Risk: {risk.describe()}"),
     )
     html = args.out / f"{stem}-chart.html"
     fig.write_html(html, include_plotlyjs="cdn")

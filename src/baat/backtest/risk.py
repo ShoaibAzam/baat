@@ -1,8 +1,23 @@
-"""Position sizing and exits.
+"""Risk management: how much to trade, where to get out, and when to stop trading.
 
-This is the basic version used by the simulator today; roadmap step 4
-extends it (trailing stops, level-based stops, daily loss limits,
-drawdown kill switch).
+A ``Risk`` bundles every decision that isn't "should I enter":
+
+- **entry**: ``"market"`` (next candle's open) or ``"limit"`` (a resting
+  order at a price the strategy supplies, e.g. the support level, valid for
+  ``limit_bars`` candles);
+- **size**: ``risk_per_trade`` of current equity is lost if the stop is
+  hit, capped by ``max_leverage``;
+- **stop**: ``AtrStop``, ``LevelStop`` (just beyond the S/R level),
+  ``PercentStop``; optionally trailing and/or moved to breakeven;
+- **target**: ``AtrTarget``, ``RMultipleTarget``, ``LevelTarget`` (just
+  before the next level), or None; ``min_reward_r`` skips trades whose
+  target is too close for the risk taken;
+- **time**: ``max_bars`` closes a position that has run too long;
+- **account limits**: ``max_daily_loss`` stops trading for the rest of the
+  UTC day, ``max_drawdown`` stops trading for good (kill switch).
+
+Any strategy can be run with any ``Risk``. The old keyword form
+``Risk(stop_atr=1.5, target_atr=3.0)`` still works.
 """
 
 import math
@@ -11,30 +26,153 @@ from dataclasses import dataclass
 from .costs import CostModel
 
 
+def _finite(x) -> bool:
+    return x is not None and isinstance(x, (int, float)) and math.isfinite(x)
+
+
+# --- stops -------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class AtrStop:
+    """Stop ``mult`` ATR from the entry."""
+    mult: float = 1.5
+
+    def price(self, entry, d, atr, level):
+        return entry - d * self.mult * atr
+
+    def __str__(self):
+        return f"atr:{self.mult:g}"
+
+
+@dataclass(frozen=True)
+class PercentStop:
+    """Stop ``pct`` (fraction) from the entry."""
+    pct: float = 0.02
+
+    def price(self, entry, d, atr, level):
+        return entry * (1 - d * self.pct)
+
+    def __str__(self):
+        return f"pct:{self.pct:g}"
+
+
+@dataclass(frozen=True)
+class LevelStop:
+    """Stop ``buffer_atr`` ATR beyond the strategy's reference level.
+
+    For a long the level is a support below the entry (stop goes under it);
+    for a short, a resistance above. If the strategy gives no level, or the
+    level is on the wrong side of the entry, falls back to ``fallback``.
+    """
+    buffer_atr: float = 0.25
+    fallback: AtrStop = AtrStop(1.5)
+
+    def price(self, entry, d, atr, level):
+        if _finite(level):
+            stop = level - d * self.buffer_atr * atr
+            if d * (entry - stop) > 0:
+                return stop
+        return self.fallback.price(entry, d, atr, level)
+
+    def __str__(self):
+        return f"level:{self.buffer_atr:g}"
+
+
+# --- targets -----------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class AtrTarget:
+    """Target ``mult`` ATR from the entry."""
+    mult: float = 3.0
+
+    def price(self, entry, d, atr, stop, level):
+        return entry + d * self.mult * atr
+
+    def __str__(self):
+        return f"atr:{self.mult:g}"
+
+
+@dataclass(frozen=True)
+class RMultipleTarget:
+    """Target ``r`` times the stop distance from the entry (2 = reward twice the risk)."""
+    r: float = 2.0
+
+    def price(self, entry, d, atr, stop, level):
+        return entry + d * self.r * abs(entry - stop)
+
+    def __str__(self):
+        return f"r:{self.r:g}"
+
+
+@dataclass(frozen=True)
+class LevelTarget:
+    """Target ``buffer_atr`` ATR before the strategy's target level (e.g. the next resistance).
+
+    Falls back to ``fallback`` if there's no level or it's on the wrong side.
+    """
+    buffer_atr: float = 0.1
+    fallback: RMultipleTarget = RMultipleTarget(2.0)
+
+    def price(self, entry, d, atr, stop, level):
+        if _finite(level):
+            target = level - d * self.buffer_atr * atr
+            if d * (target - entry) > 0:
+                return target
+        return self.fallback.price(entry, d, atr, stop, level)
+
+    def __str__(self):
+        return f"level:{self.buffer_atr:g}"
+
+
+_UNSET = object()
+
+
 @dataclass(frozen=True)
 class Risk:
-    """How much to risk per trade and where to get out.
-
-    risk_per_trade : fraction of current equity lost if the stop is hit
-        (before fees and slippage). 0.01 = 1%.
-    stop_atr : stop distance from the entry price, in ATR.
-    target_atr : take-profit distance in ATR, or None for no target (exit
-        only on the strategy's exit signal or the stop).
-    max_leverage : cap on position value / equity. Sizing from the stop can
-        ask for a big position when the stop is tight; this limits it. Also
-        capped by the cost model (spot = 1).
-    """
-
     risk_per_trade: float = 0.01
-    stop_atr: float = 1.5
-    target_atr: float | None = 3.0
+    stop_atr: float = 1.5                 # shorthand for stop=AtrStop(stop_atr)
+    target_atr: float | None = 3.0        # shorthand for target=AtrTarget(target_atr); None = no target
     atr_period: int = 14
     max_leverage: float = 3.0
+    stop: object = None                   # AtrStop / LevelStop / PercentStop (overrides stop_atr)
+    target: object = _UNSET               # AtrTarget / RMultipleTarget / LevelTarget / None
+    entry: str = "market"                 # "market" or "limit"
+    limit_bars: int = 3                   # candles a limit order stays open
+    trail_atr: float | None = None        # trailing stop distance in ATR, updated at each close
+    breakeven_r: float | None = None      # move stop to entry once the trade is this many R in profit
+    max_bars: int | None = None           # close at the next open after this many candles
+    min_reward_r: float | None = None     # skip trades whose target is closer than this many R
+    max_daily_loss: float | None = None   # e.g. 0.03: stop trading for the UTC day after -3%
+    max_drawdown: float | None = None     # e.g. 0.20: stop trading for good after -20% from peak
 
-    def stop_and_target(self, entry: float, direction: int, atr: float) -> tuple[float, float | None]:
-        stop = entry - direction * self.stop_atr * atr
-        target = None if self.target_atr is None else entry + direction * self.target_atr * atr
+    def __post_init__(self):
+        if self.entry not in ("market", "limit"):
+            raise ValueError("entry must be 'market' or 'limit'")
+
+    @property
+    def stop_rule(self):
+        return self.stop if self.stop is not None else AtrStop(self.stop_atr)
+
+    @property
+    def target_rule(self):
+        if self.target is not _UNSET:
+            return self.target
+        return None if self.target_atr is None else AtrTarget(self.target_atr)
+
+    def stop_and_target(self, entry: float, direction: int, atr: float,
+                        stop_level: float = math.nan, target_level: float = math.nan):
+        """Stop and target prices for an entry (target may be None)."""
+        stop = self.stop_rule.price(entry, direction, atr, stop_level)
+        rule = self.target_rule
+        target = None if rule is None else rule.price(entry, direction, atr, stop, target_level)
         return stop, target
+
+    def reward_ok(self, entry: float, stop: float, target) -> bool:
+        """False if ``min_reward_r`` is set and the target is too close."""
+        if self.min_reward_r is None or target is None:
+            return True
+        risk = abs(entry - stop)
+        return risk > 0 and abs(target - entry) / risk >= self.min_reward_r
 
     def size(self, equity: float, entry: float, stop: float, costs: CostModel) -> float:
         """Quantity to trade, or 0 if the order would be too small."""
@@ -45,7 +183,47 @@ class Risk:
         max_notional = equity * min(self.max_leverage, costs.max_leverage)
         qty = min(qty, max_notional / entry)
         if costs.qty_step:
-            qty = math.floor(qty / costs.qty_step) * costs.qty_step
+            qty = math.floor(qty / costs.qty_step + 1e-9) * costs.qty_step
         if qty * entry < costs.min_notional:
             return 0.0
         return qty
+
+    def describe(self) -> str:
+        parts = [f"risk {self.risk_per_trade:.1%}/trade", f"entry {self.entry}"
+                 + (f" ({self.limit_bars} bars)" if self.entry == "limit" else ""),
+                 f"stop {self.stop_rule}", f"target {self.target_rule}"]
+        for name, label in [("trail_atr", "trail {:g} ATR"), ("breakeven_r", "breakeven at {:g}R"),
+                            ("max_bars", "max {} bars"), ("min_reward_r", "min reward {:g}R"),
+                            ("max_daily_loss", "daily loss limit {:.0%}"),
+                            ("max_drawdown", "kill switch at {:.0%} drawdown")]:
+            v = getattr(self, name)
+            if v is not None:
+                parts.append(label.format(v))
+        parts.append(f"max leverage {self.max_leverage:g}x")
+        return ", ".join(parts)
+
+
+def parse_stop(spec: str):
+    """'atr:1.5' | 'level:0.25' | 'pct:0.02'."""
+    kind, _, val = spec.partition(":")
+    if kind == "atr":
+        return AtrStop(float(val or 1.5))
+    if kind == "level":
+        return LevelStop(float(val or 0.25))
+    if kind == "pct":
+        return PercentStop(float(val or 0.02))
+    raise ValueError(f"Unknown stop {spec!r}; use atr:N, level:N or pct:N")
+
+
+def parse_target(spec: str):
+    """'atr:3' | 'r:2' | 'level' | 'level:0.1' | 'none'."""
+    if spec.lower() == "none":
+        return None
+    kind, _, val = spec.partition(":")
+    if kind == "atr":
+        return AtrTarget(float(val or 3.0))
+    if kind == "r":
+        return RMultipleTarget(float(val or 2.0))
+    if kind == "level":
+        return LevelTarget(float(val or 0.1))
+    raise ValueError(f"Unknown target {spec!r}; use atr:N, r:N, level[:N] or none")

@@ -120,4 +120,6 @@ def test_touched_support_matches_definition(df):
 def test_describe_lists_rules():
     s = LIBRARY["sr_bounce_obv"]()
     text = s.describe()
-    assert "touched_support" in text and "obv() rising(10)" in text and "long_exit    -" in text
+    assert "touched_support" in text and "obv() rising(10)" in text
+    assert any(line.split() == ["long_exit", "-"] for line in text.splitlines())
+    assert "long_stop_level" in text  # level features are listed when set

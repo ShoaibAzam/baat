@@ -59,11 +59,18 @@ def random_entry_benchmark(df: pd.DataFrame, result, runs: int = 50, seed: int =
     The entry rate is set so the random runs trade about as often as the
     real strategy did. Returns one row of metrics per run. A strategy worth
     trading should beat most of these.
+
+    Random entries have no price or levels, so limit entries become market
+    entries and level-based stops/targets use their ATR/R fallbacks.
     """
+    from dataclasses import replace
+
     from .engine import run_backtest
     from .strategy import RandomEntries
 
-    p = result.params
+    p = dict(result.params)
+    if p["risk"].entry == "limit":
+        p["risk"] = replace(p["risk"], entry="market")
     flat_bars = max(int((result.position == 0).sum()), 1)
     rate = min(max(result.metrics["trades"], 1) / flat_bars, 1.0)
     rows = []

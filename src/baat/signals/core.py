@@ -162,6 +162,12 @@ NEVER = Condition(lambda c: pd.Series(False, index=c.df.index), "never")
 
 # --- strategy ------------------------------------------------------------------
 
+PRICE_FIELDS = [
+    "long_entry_price", "short_entry_price", "long_stop_level", "short_stop_level",
+    "long_target_level", "short_target_level",
+]
+
+
 @dataclass
 class RuleStrategy:
     """A strategy assembled from conditions.
@@ -169,15 +175,32 @@ class RuleStrategy:
     Any rule left as None never fires. A long position closes on
     ``long_exit`` (or the risk rules' stop/target); likewise for shorts. If
     ``long_entry`` and ``short_entry`` fire together, neither is taken.
+
+    Optional price features feed the risk rules:
+
+    - ``long_entry_price`` / ``short_entry_price``: where to rest a limit
+      order (used when ``Risk(entry="limit")``), e.g. the support level;
+    - ``long_stop_level`` / ``short_stop_level``: level for ``LevelStop``;
+    - ``long_target_level`` / ``short_target_level``: level for ``LevelTarget``.
+
+    ``default_risk`` is the risk setup the strategy was designed for; scripts
+    use it unless told otherwise.
     """
 
     long_entry: Condition | None = None
     long_exit: Condition | None = None
     short_entry: Condition | None = None
     short_exit: Condition | None = None
+    long_entry_price: Feature | None = None
+    short_entry_price: Feature | None = None
+    long_stop_level: Feature | None = None
+    short_stop_level: Feature | None = None
+    long_target_level: Feature | None = None
+    short_target_level: Feature | None = None
     name: str = "rules"
     notes: str = ""
     params: dict = field(default_factory=dict)
+    default_risk: object = None
 
     def signals(self, df: pd.DataFrame) -> pd.DataFrame:
         cache = FeatureCache(df)
@@ -188,11 +211,18 @@ class RuleStrategy:
             if not s.index.equals(df.index):
                 raise ValueError(f"Rule for {col} returned a different index")
             cols[col] = s
+        for col in PRICE_FIELDS:
+            feat = getattr(self, col)
+            if feat is not None:
+                cols[col] = feat.evaluate(cache)
         return pd.DataFrame(cols, index=df.index)
 
     def describe(self) -> str:
         lines = [f"Strategy {self.name}" + (f": {self.notes}" if self.notes else "")]
-        for col in SIGNAL_COLUMNS:
+        for col in SIGNAL_COLUMNS + PRICE_FIELDS:
             rule = getattr(self, col)
-            lines.append(f"  {col:<12} {rule.label if rule is not None else '-'}")
+            if rule is not None or col in SIGNAL_COLUMNS:
+                lines.append(f"  {col:<18} {rule.label if rule is not None else '-'}")
+        if self.default_risk is not None:
+            lines.append(f"  {'default risk':<18} {self.default_risk.describe()}")
         return "\n".join(lines)
