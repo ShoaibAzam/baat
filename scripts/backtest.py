@@ -3,21 +3,34 @@
 Prints the results next to buy-and-hold and random entries (same risk rules
 and costs), and writes a trades CSV and an HTML chart.
 
+Strategies come from three places:
+  --strategy NAME   a built-in (ema_cross, random) or library strategy
+                    (sr_bounce, sr_bounce_obv, sr_breakout, ...; see --list)
+  --file PATH       your own file defining `strategy = RuleStrategy(...)`
+                    (see strategies/example_sr_obv_rsi.py)
+
 Examples:
     python scripts/backtest.py                                    # EMA 9/21 cross, 1h, train
+    python scripts/backtest.py --strategy sr_bounce_obv --param obv_bars=20
+    python scripts/backtest.py --file strategies/example_sr_obv_rsi.py --show
+    python scripts/backtest.py --list
     python scripts/backtest.py --param fast=20 --param slow=50 --tf 4h
     python scripts/backtest.py --direction long --profile binance_spot
     python scripts/backtest.py --risk 0.005 --stop-atr 2 --target-atr none --show
 """
 
 import argparse
+import runpy
 from pathlib import Path
 
 import pandas as pd
 
 from baat.backtest import PROFILES, STRATEGIES, Risk, buy_and_hold, random_entry_benchmark, run_backtest
 from baat.data import load_ohlcv
+from baat.signals import LIBRARY
 from baat.viz import backtest_chart
+
+ALL_STRATEGIES = {**STRATEGIES, **LIBRARY}
 
 
 def parse_params(items):
@@ -33,7 +46,9 @@ def parse_params(items):
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--strategy", default="ema_cross", choices=sorted(STRATEGIES))
+    p.add_argument("--strategy", default="ema_cross", choices=sorted(ALL_STRATEGIES))
+    p.add_argument("--file", type=Path, help="python file defining `strategy`")
+    p.add_argument("--list", action="store_true", help="list available strategies and exit")
     p.add_argument("--param", action="append", metavar="NAME=VALUE", help="strategy parameter, repeatable")
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
@@ -51,8 +66,20 @@ def main() -> None:
     p.add_argument("--show", action="store_true")
     args = p.parse_args()
 
+    if args.list:
+        for name, factory in sorted(ALL_STRATEGIES.items()):
+            doc = (factory.__doc__ or "").strip().splitlines()[0] if factory.__doc__ else ""
+            print(f"{name:<22}{doc}")
+        return
+
     df = load_ohlcv(args.symbol, args.tf, split=None if args.split == "all" else args.split)
-    strategy = STRATEGIES[args.strategy](**parse_params(args.param))
+    if args.file:
+        ns = runpy.run_path(str(args.file))
+        if "strategy" not in ns:
+            raise SystemExit(f"{args.file} must define a variable named `strategy`")
+        strategy = ns["strategy"]
+    else:
+        strategy = ALL_STRATEGIES[args.strategy](**parse_params(args.param))
     target = None if args.target_atr.lower() == "none" else float(args.target_atr)
     risk = Risk(risk_per_trade=args.risk, stop_atr=args.stop_atr, target_atr=target,
                 max_leverage=args.max_leverage)
@@ -66,6 +93,8 @@ def main() -> None:
     m = res.metrics
 
     print(f"{strategy.name} on {args.symbol} {args.tf} ({args.split}), {start:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}")
+    if hasattr(strategy, "describe"):
+        print(strategy.describe())
     print(f"budget {args.budget:,.0f} USDT, {costs.name} costs, direction {args.direction}, "
           f"risk {args.risk:.1%}/trade, stop {args.stop_atr} ATR, target {target} ATR, "
           f"max leverage {args.max_leverage}x\n")

@@ -13,14 +13,70 @@ Tags used below:
 
 Detailed in the README roadmap. In order:
 
-1. Condition and strategy builder (`touches_support() & obv_rising(10)`)
-2. Full risk module (stop/target types, daily loss limit, drawdown kill switch)
-3. Experiment runner (combinations, walk-forward, ranking vs random, experiment log)
-4. Edge search with the framework (S/R scoring fixes, breakouts, volume
-   confirmation, other level types, filters)
-5. One evaluation on `holdout`
-6. Choose an exchange you can legitimately reach, then paper trading
-7. Live trading, small size, hard risk limits
+1. Full risk module (stop/target types incl. beyond the level, limit entries
+   at the level, trailing, daily loss limit, drawdown kill switch)
+2. Experiment runner (combinations, walk-forward, ranking vs random, experiment log)
+3. Edge search with the framework
+4. One evaluation on `holdout`
+5. Choose an exchange you can legitimately reach, then paper trading
+6. Live trading, small size, hard risk limits
+
+---
+
+## 2026-11-18: Condition and strategy builder
+
+Strategies can now be assembled from any registered indicator,
+plug-and-play, e.g. "S/R bounce, but only when OBV agrees".
+
+### Added
+- `baat.signals`:
+  - **`Feature`:** lazy numeric columns from `ind(name, ...)` or prices,
+    with arithmetic, `shift`, `change`, `rolling_mean`;
+  - **`Condition`:** comparisons, `rising`/`falling`, `crosses_above` /
+    `crosses_below`, `within(n)`, combined with `&`, `|`, `~`;
+  - **`RuleStrategy`:** entry/exit rules for longs and shorts, plus
+    `describe()`;
+  - **`FeatureCache`:** each indicator is computed once per run.
+- **S/R conditions:** `touched_support`, `touched_resistance`,
+  `broke_resistance`, `broke_support`, `near_support`, `near_resistance`.
+  They're backed by a new registered indicator, `sr_events`, which also
+  records the level involved (for level-based stops later).
+- **Strategy library**, as hypotheses to test: `sr_bounce`, `sr_bounce_obv`,
+  `sr_bounce_trend`, `sr_breakout`, `sr_breakout_volume`, and
+  `rules_ema_cross`. The last produces exactly the same trades as the
+  `EmaCross` class (tested).
+- **Running strategies:** `scripts/backtest.py --list`, `--strategy NAME
+  --param k=v`, and `--file strategies/your_file.py`. The `strategies/`
+  folder includes an example file.
+- 135 tests in total, including a look-ahead check of every library
+  strategy.
+
+### First comparison (train split, default risk: 1%/trade, stop 1.5 ATR, target 3 ATR, futures costs)
+
+| TF | Strategy | Trades | Return | Max DD | Avg R | Random median | Random runs as good or better |
+|---|---|---|---|---|---|---|---|
+| 1h | sr_bounce | 145 | -22.7% | -31.4% | -0.17 | -25.4% | 42% |
+| 1h | sr_bounce_obv | 95 | -13.5% | -19.3% | -0.14 | -14.4% | 48% |
+| 1h | sr_bounce_trend | 91 | -11.6% | -19.6% | -0.13 | -14.4% | 44% |
+| 1h | sr_breakout | 137 | -30.2% | -31.9% | -0.25 | -23.1% | 68% |
+| 1h | sr_breakout_volume | 61 | -4.7% | -9.4% | -0.07 | -6.9% | 42% |
+| 4h | sr_bounce | 66 | -19.0% | -21.8% | -0.31 | -3.5% | 98% |
+| 4h | sr_bounce_obv | 47 | -1.4% | -9.5% | -0.02 | -2.8% | 42% |
+| 4h | sr_breakout | 47 | -3.0% | -10.2% | -0.06 | -4.3% | 44% |
+
+Buy-and-hold over the same period: +20.9%.
+
+- **No strategy beats random entries in a meaningful way.** That's
+  consistent with the edge study.
+- **Filters reduce losses.** Adding OBV, trend or volume filters roughly
+  halves the losses, but random entries trading equally rarely improve by
+  the same amount. Trading less, rather than trading better, explains
+  most of it.
+- **Bounces on 4h do worse than random** (98% of random runs better). This
+  matches the edge study's finding that price breaks 4h levels more often
+  than chance.
+- **Next:** the remaining framework pieces (risk module, experiment
+  runner), then a deliberate edge search.
 
 ---
 

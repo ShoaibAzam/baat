@@ -11,7 +11,7 @@ from baat.indicators import registry as reg
 from tests.conftest import make_candles
 
 # Small parameters so warm-up fits in the synthetic data.
-TEST_PARAMS = {"sr_nearest": {"lookback": 200}}
+TEST_PARAMS = {"sr_nearest": {"lookback": 200}, "sr_events": {"lookback": 200}}
 
 
 @pytest.fixture(scope="module")
@@ -44,6 +44,10 @@ def test_indicator_produces_values(df, name):
     if name == "sr_nearest":
         # empty when price is beyond every known level; must be filled most of the time
         assert tail.notna().mean().min() > 0.5
+    elif name == "sr_events":
+        # flags always filled; level columns only on candles with an event
+        flags = [c for c in out.columns if not c.endswith("_level")]
+        assert tail[flags].notna().all().all() and out[flags].to_numpy().any()
     else:
         assert tail.notna().all().all()
 

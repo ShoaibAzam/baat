@@ -158,3 +158,53 @@ def _sr_nearest(df, lookback, top, pivot_order, atr_mult):
         "sr_support": below["price"], "sr_support_rank": below["rank"],
         "sr_resistance": above["price"], "sr_resistance_rank": above["rank"],
     }).reindex(df.index)
+
+
+@register("sr_events", "Support/resistance touches and breaks on each candle (causal levels)",
+          lookback=720, top=5, pivot_order=8, atr_mult=0.15, buffer_atr=0.0)
+def _sr_events(df, lookback, top, pivot_order, atr_mult, buffer_atr):
+    """What candle ``t`` did relative to levels known as of ``t-1``.
+
+    touched_support     previous close above the level, opened above it, low
+                        reached it, closed back above it (the level held)
+    touched_resistance  mirror image from below
+    broke_resistance    previous close at/below the level, close above
+                        level + buffer_atr x ATR
+    broke_support       previous close at/above the level, close below
+                        level - buffer_atr x ATR
+
+    ``*_level`` columns give the level involved (the highest support touched
+    or broken, the lowest resistance), for stops placed beyond the level.
+    """
+    import numpy as np
+
+    from ..levels import rolling_levels
+
+    lv = rolling_levels(df, lookback=lookback, pivot_order=pivot_order, atr_mult=atr_mult, top=top)
+    n = len(df)
+    pos = df.index.get_indexer(lv["asof"])
+    keep = (pos >= 0) & (pos + 1 < n)
+    pos, L = pos[keep], lv["price"].to_numpy(float)[keep]
+    t = pos + 1
+    o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+    a = core.atr(df).to_numpy()[pos]
+    prev = c[pos]
+
+    events = {
+        "touched_support": (prev > L) & (o[t] > L) & (l[t] <= L) & (c[t] > L),
+        "touched_resistance": (prev < L) & (o[t] < L) & (h[t] >= L) & (c[t] < L),
+        "broke_resistance": (prev <= L) & (c[t] > L + buffer_atr * a),
+        "broke_support": (prev >= L) & (c[t] < L - buffer_atr * a),
+    }
+    out = pd.DataFrame(index=df.index)
+    pick = {"touched_support": "max", "broke_support": "max",
+            "touched_resistance": "min", "broke_resistance": "min"}
+    for name, mask in events.items():
+        flag = np.zeros(n, dtype=bool)
+        flag[t[mask]] = True
+        out[name] = flag
+        levels = pd.Series(L[mask], index=t[mask]).groupby(level=0).agg(pick[name])
+        col = np.full(n, np.nan)
+        col[levels.index.to_numpy()] = levels.to_numpy()
+        out[f"{name}_level"] = col
+    return out

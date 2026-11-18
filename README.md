@@ -95,10 +95,11 @@ src/baat/
   levels/       S/R: pivots -> clusters -> scored levels
   edge/         edge study: level touches, outcomes, placebo comparison
   backtest/     simulator: costs, risk/sizing, engine, metrics, benchmarks
-  signals/      (next) condition builder: touches_support() & obv_rising(10)
+  signals/      condition builder and strategy library (plug-and-play rules)
   viz/          plotly charts (drawing only)
   execution/    (later) paper/live trading
 scripts/        command-line entry points
+strategies/     your own strategy files (run with backtest.py --file)
 tests/          pytest; fixtures pin S/R and indicator output
 data/reference/ frozen datasets (committed)
 archive/        the earlier Coinbase API attempt, kept for reference
@@ -208,6 +209,49 @@ def range_pct(df, length):
 Every registered indicator is tested automatically for look-ahead: changing
 candles after `t` must never change its value at `t`.
 
+## Building strategies (plug and play)
+
+Rules are built from any registered indicator and combined with `&` (and),
+`|` (or), `~` (not):
+
+```python
+from baat.signals import RuleStrategy, ind, close, touched_support, touched_resistance
+
+obv, rsi = ind("obv"), ind("rsi", length=14)
+strategy = RuleStrategy(
+    long_entry=touched_support() & obv.rising(10) & (rsi < 60),
+    short_entry=touched_resistance() & obv.falling(10) & (rsi > 40),
+    long_exit=rsi > 75,
+    name="my_idea",
+)
+```
+
+Building blocks:
+
+| What | Examples |
+|---|---|
+| Indicators | `ind("rsi", length=14)`, `ind("macd", column="macd_signal")`, `ind("adx")` |
+| Prices | `close`, `open_`, `high`, `low`, `volume` |
+| Compare | `rsi < 30`, `close > ind("ema", length=200)`, `obv > obv.shift(5)` |
+| Arithmetic | `(close - ind("sma", length=20)) / ind("atr")` |
+| Direction | `obv.rising(10)`, `rsi.falling(3)`, `fast.crosses_above(slow)` |
+| Timing | `cond.within(3)` (true on any of the last 3 candles), `x.shift(n)` (n candles ago) |
+| S/R | `touched_support()`, `touched_resistance()`, `broke_resistance(buffer_atr=0.25)`, `broke_support()`, `near_support(atr_mult=0.5)` |
+
+Rules can't look into the future: `shift` refuses negative values, and
+every indicator and library strategy is tested for look-ahead.
+
+Three ways to run a strategy:
+
+```bash
+python scripts/backtest.py --list                                  # built-in and library strategies
+python scripts/backtest.py --strategy sr_bounce_obv --param obv_bars=20
+python scripts/backtest.py --file strategies/example_sr_obv_rsi.py # your own file
+```
+
+For your own file, copy `strategies/example_sr_obv_rsi.py`, change the
+rules, and run it with `--file`.
+
 ## Backtesting (simulator)
 
 ```bash
@@ -245,36 +289,30 @@ The built-in `ema_cross` strategy is there to check the engine, not to trade.
 ## Roadmap
 
 Done: data layer, frozen reference set, S/R in a package, look-ahead-free
-levels, edge study, plug-in indicators, simulator with basic risk. See
-[CHANGELOG.md](CHANGELOG.md).
+levels, edge study, plug-in indicators, simulator with basic risk,
+condition/strategy builder. See [CHANGELOG.md](CHANGELOG.md).
 
-The order is: finish the framework (steps 1 to 3), then use it to search
-for an edge (step 4) and only then go further.
+The order is: finish the framework (steps 1 and 2), then use it to search
+for an edge (step 3) and only then go further.
 
-**1. Condition and strategy builder** (`baat.signals`)
-- Reusable conditions built from indicators: price touches support or
-  resistance, breaks a level, OBV rising, RSI below/above X, EMA above
-  EMA, ADX above X, taker buy ratio above X, ...
-- Combine them with `&`, `|`, `~` into entry and exit rules, separately for
-  longs and shorts.
-- Example:
-  `Strategy(entry_long=touches_support() & obv_rising(10), exit_long=rsi_above(70))`.
-
-**2. Full risk module**
-- Stop types: ATR, beyond the S/R level, trailing, time-based.
+**1. Full risk module**
+- Stop types: ATR, beyond the S/R level (`sr_events` already records the
+  level involved), trailing, time-based.
+- Entry types: limit orders resting at the level, not just market orders
+  at the next open (closer to how the edge study measured touches).
 - Targets: ATR, next S/R level, risk multiple.
 - Account limits: maximum open positions, daily loss limit, maximum
   drawdown kill switch.
 - Interchangeable: any strategy can be run with any risk setup.
 
-**3. Experiment runner**
+**2. Experiment runner**
 - Run a list of strategy/risk combinations on `train` with walk-forward
   testing.
 - Rank them against random entries and buy-and-hold in one table.
 - Log every experiment (settings and results), so we always know how many
   ideas were tried. With enough tries, something always looks good by luck.
 
-**4. Edge search, using the framework**
+**3. Edge search, using the framework**
 - S/R scoring fixes:
   - swing size in ATR units;
   - a maximum cluster width;
@@ -288,14 +326,14 @@ for an edge (step 4) and only then go further.
 - Other level types: volume profile, previous day/week highs and lows.
 - Trend and volatility filters (ADX, ATR regime).
 
-**5. Holdout check**
+**4. Holdout check**
 - Run the final candidate once on `holdout`. If it fails, go back; don't
   tune on the holdout.
 
-**6. Paper trading**
+**5. Paper trading**
 - First pick an exchange that's legitimately reachable from your location:
   Binance refuses this network, which likely includes its testnet.
 - Then run the strategy live on paper for weeks before using any money.
 
-**7. Live trading** with small size and hard limits: maximum loss per day,
+**6. Live trading** with small size and hard limits: maximum loss per day,
 a kill switch, and alerts.
