@@ -185,6 +185,19 @@ Output:
 **Result so far (train split, current scoring): the levels show no edge.**
 See the CHANGELOG entry for the numbers.
 
+### Round 2: bounce vs sweep vs break
+
+```bash
+python scripts/event_study.py                       # all three events, pivot levels, 1h
+python scripts/event_study.py --levels round --tf 4h
+python scripts/event_study.py --event break --levels round --show   # with chart
+```
+
+Each event is entered at the next open (what a strategy could actually do)
+and compared with placebo levels. Every test is logged in
+`experiments/event_tests.jsonl`, and the script says how many tests have
+been run, so a "5%" result can be read in context.
+
 ## Indicators (plug-in)
 
 Every indicator is registered by name and called the same way, so
@@ -391,8 +404,9 @@ more reliably than it can confirm them.
 **1. Edge search** (following the research summary, minus the data items)
 - Trend baseline: done as a first pass (Donchian, EMA trend). It is the
   benchmark later ideas have to beat.
-- Edge study round 2: break-and-hold vs sweep-and-reclaim at our levels;
-  round-number levels as a new level type.
+- Edge study round 2: done (bounce vs sweep vs break, pivot vs round
+  levels). No robust edge; see CHANGELOG. Saved hypothesis for out-of-sample
+  data: failed sweeps of 4h pivot levels.
 - Volatility compression building blocks: Bollinger width, NR7, inside
   bars, low-ATR regime, as filters.
 - Pattern building blocks: causal ZigZag swings, `spring()` / `upthrust()`

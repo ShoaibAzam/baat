@@ -14,11 +14,73 @@ Tags used below:
 Detailed in the README roadmap. Data stays at the current 10 months of
 BTCUSDT for now. In order:
 
-1. Edge study round 2: break-and-hold vs sweep-and-reclaim, round-number levels
-2. Volatility-compression building blocks (Bollinger width, NR7, inside bars)
-3. Pattern building blocks (causal ZigZag, spring/upthrust)
-4. One evaluation on `holdout` for any candidate that passes the checklist
-5. Choose an exchange you can legitimately reach, then paper trading
+1. Volatility-compression building blocks (Bollinger width, NR7, inside bars)
+2. Pattern building blocks (causal ZigZag, spring/upthrust)
+3. One evaluation on `holdout` for any candidate that passes the checklist
+4. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-18: Edge study round 2: bounce vs sweep vs break, pivot vs round levels
+
+Tests the research summary's section 1.2 (and 1.6): which way does price go
+after it interacts with a level? All measured on the same causal levels,
+entered at the next candle's open, against the same placebo levels.
+
+### Added
+- **`baat.edge.find_events`**, three event types at a level known before the
+  candle:
+  - **bounce:** touches the level, pushes at most 0.1 ATR through it, closes
+    back. Expect a reversal.
+  - **sweep:** pushes more than 0.1 ATR through the level, closes back.
+    Expect a reversal.
+  - **break:** closes more than 0.1 ATR beyond the level. Expect
+    continuation.
+- **`resolve_touches`:** a next-open entry mode. Both target and stop count
+  on the entry candle, and both reached counts as a miss.
+- **`baat.levels.round_levels`:** the two multiples of $1,000 either side of
+  the close. Multiples of $5,000 rank first.
+- **`run_event_study`:** pivot or round levels, with a placebo.
+  `touch_chart` draws next-open entries.
+- **`scripts/event_study.py`:**
+  - logs every test to `experiments/event_tests.jsonl`;
+  - prints how many tests have been run, how many would pass by chance,
+    and the stricter Bonferroni bar.
+- 7 new tests (185 in total).
+
+### Results (train split; 24 tests = 3 events x 2 level types x 2 timeframes x 2 target settings)
+
+"Placebo ≥" is the share of 200 placebo runs that did at least as well
+(lower is better for the real levels; above 95% means real levels did
+clearly worse).
+
+| TF | Levels | Target:stop | Bounce | Sweep | Break |
+|---|---|---|---|---|---|
+| 1h | pivots | 2:1 | 38% (n=89) | 63% (161) | 10% (190) |
+| 1h | pivots | 1:1 | 67% | 24% | 55% |
+| 1h | round | 2:1 | 32% (293) | 32% (559) | **5%** (676) |
+| 1h | round | 1:1 | 67% | 46% | 69% |
+| 4h | pivots | 2:1 | 47% (51) | **99%** (85) | 79% (90) |
+| 4h | pivots | 1:1 | **91%** | **90%** | 75% |
+| 4h | round | 2:1 | 40% (147) | 56% (287) | 16% (325) |
+| 4h | round | 1:1 | 39% | 50% | 44% |
+
+- **No robust edge.** Only one test (1h break at round levels, 2:1) reaches
+  5%, and with 24 tests about one is expected to by chance. The
+  multiple-testing bar for 24 tests is about 0.2%.
+- **The best result is fragile.** The same 1h break test with a 1:1 target
+  drops to 69%.
+- **On 4h pivot levels, reversal plays do worse than random.** Bounces at
+  1:1 are at 91%, and sweeps at 99% / 90%. This agrees with round 1 (price
+  breaks 4h pivot levels more than random lines). But **trading the break
+  doesn't work either** (79% / 75%): price pushes through, but not cleanly
+  enough to profit from entering after the close.
+- **Round numbers behave like any evenly spaced grid.** Their placebo (the
+  same grid shifted by 1 to 4 ATR) does about as well.
+- **A hypothesis to keep for later:** "a sweep that reclaims a 4h pivot level
+  tends to fail" (that is, continuation in the sweep direction). It came
+  from looking at these results, so it can only be confirmed on data not
+  used here: the holdout, or new data.
 
 ---
 
