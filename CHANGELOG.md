@@ -14,10 +14,84 @@ Tags used below:
 Detailed in the README roadmap. Data stays at the current 10 months of
 BTCUSDT for now. In order:
 
-1. Volatility-compression building blocks (Bollinger width, NR7, inside bars)
-2. Pattern building blocks (causal ZigZag, spring/upthrust)
-3. One evaluation on `holdout` for any candidate that passes the checklist
-4. Choose an exchange you can legitimately reach, then paper trading
+1. Pattern building blocks (causal ZigZag, spring/upthrust)
+2. One evaluation on `holdout` for any candidate that passes the checklist
+3. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-18: Volatility compression: indicators, expansion study, filters
+
+Tests the research summary's section 1.4: does a quiet market (volatility
+compression) predict a big move, and does it help as an entry filter?
+
+### Added
+- **Registered indicators**, all covered by the automatic look-ahead test:
+  - `bb_width` and `bb_width_rank` (Bollinger bandwidth and its percentile
+    over the last N candles);
+  - `nr` (narrow-range candle, NR7 by default);
+  - `inside_bar`;
+  - `atr_ratio` (ATR / its median).
+- **Conditions:** `bb_squeeze()`, `narrow_range()`, `inside_bar()`,
+  `low_volatility()`, and `compression(kind)` to pick one by name.
+- **`baat.edge.compression.expansion_study`:** forward range, absolute move
+  and drift after compression onsets, compared with random candles.
+  - It counts only the first candle of each compressed stretch.
+  - Moves are in units of the typical ATR (median of the last 100), because
+    using the current ATR would make any move after a quiet period look
+    big.
+  - `scripts/compression_study.py` logs each test.
+- **Strategies:** `squeeze_breakout` (channel breakout soon after
+  compression, with a 200-EMA trend filter) and `ema_trend_filtered`.
+  Experiment files: `compression_filters.py` and `squeeze_breakout.py`.
+- **Fix: Deflated Sharpe now pools the Sharpe variance across all logged
+  trials,** not just the current run. Before, the same combination could get
+  a different DSR depending on what else was in the run (0.47 vs 0.59 for
+  the unfiltered EMA trend). DSR values in earlier entries used the
+  per-run variance and are too generous.
+- 196 tests in total.
+
+### Results (train split)
+
+**Expansion study**, next 12 candles after a compression onset. "Random ≥"
+is the share of random draws with at least as large a range: low means
+compression is followed by bigger moves, high means smaller.
+
+| TF | Measure | Onsets | Range (typical ATR) | Random | Random ≥ |
+|---|---|---|---|---|---|
+| 1h | Bollinger squeeze | 113 | 3.39 | 3.86 | 99% |
+| 1h | NR7 | 752 | 3.69 | 3.86 | 98% |
+| 1h | Inside bar | 771 | 3.79 | 3.86 | 83% |
+| 1h | Low ATR | 59 | 2.49 | 3.83 | 100% |
+| 4h | Bollinger squeeze | 28 | 3.79 | 3.60 | 26% |
+| 4h | NR7 | 149 | 3.56 | 3.60 | 63% |
+| 4h | Inside bar | 205 | 3.54 | 3.61 | 74% |
+| 4h | Low ATR | 24 | 2.74 | 3.60 | 99% |
+
+- **Compression is not followed by bigger moves.** On 1h it's followed by
+  clearly *smaller* ones: quiet markets stay quiet (volatility clustering).
+  On 4h no measure predicts expansion, and the samples are small.
+- **Direction (drift) is near zero throughout,** as expected.
+
+**Filters on the EMA-trend lead** (EMA 50, slope 10, long, vol target):
+- **Best: 6h with an inside-bar filter.** +19.0%, max DD -6%, profitable in
+  4/4 folds, 7% of random runs as good, 13 trades.
+- **Unfiltered 6h:** +16.9%, 3/4 folds, 15 trades. The filter changes only
+  two trades.
+- **Walk-forward:** +9.9% on 6h (median combination +5.6%), the best
+  walk-forward result so far, but still below buy-and-hold over the same
+  folds (+11.1%).
+- **Pooled DSR with 168 trials:** 0.36 (inside filter), 0.30 (unfiltered),
+  0.22 (4h with ATR filter). Far from 0.95.
+
+**Squeeze breakouts:** no edge. The best was +8.5% on 4h with 13 trades and
+40% of random runs as good. Walk-forward: -17.8% (1h) and -6.2% (4h).
+
+- **The "compression precedes expansion" idea doesn't hold here,** and
+  squeeze breakouts don't work.
+- **The EMA-trend lead survives but isn't significant.** It's consistently
+  positive with small drawdowns, but has too few trades for the
+  multiple-testing bar. Filters don't meaningfully change it.
 
 ---
 

@@ -91,3 +91,13 @@ def test_seed_record_counts_as_many_trials(tmp_path):
                    + json.dumps({"symbol": "BTCUSDT", "split": "train"}) + "\n"
                    + json.dumps({"symbol": "BTCUSDT", "split": "holdout"}) + "\n")
     assert _count_logged(log, "BTCUSDT", "train") == 75
+
+
+def test_sharpe_variance_pools_logged_trials(tmp_path):
+    from baat.experiments.runner import _logged_sharpes
+    log = tmp_path / "t.jsonl"
+    log.write_text(json.dumps({"symbol": "BTCUSDT", "split": "train", "count": 74}) + "\n"
+                   + json.dumps({"symbol": "BTCUSDT", "split": "train", "sr_daily": 0.05}) + "\n"
+                   + json.dumps({"symbol": "BTCUSDT", "split": "train", "sr_daily": float("nan")}) + "\n"
+                   + json.dumps({"symbol": "ETHUSDT", "split": "train", "sr_daily": 0.9}) + "\n")
+    assert _logged_sharpes(log, "BTCUSDT", "train") == [0.05]

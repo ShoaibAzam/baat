@@ -147,6 +147,42 @@ def _donchian(df, length):
                          f"dc_mid_{length}": (upper + lower) / 2})
 
 
+# --- volatility compression ---------------------------------------------------------
+
+@register("bb_width", "Bollinger bandwidth: (upper - lower) / middle", length=20, std=2.0)
+def _bb_width(df, length, std):
+    b = core.bollinger(df["close"], length, std)
+    return ((b["bb_upper"] - b["bb_lower"]) / b["bb_mid"]).rename(f"bb_width_{length}")
+
+
+@register("bb_width_rank", "Where today's Bollinger bandwidth ranks among the last N (0-1, low = squeeze)",
+          length=20, std=2.0, lookback=120)
+def _bb_width_rank(df, length, std, lookback):
+    w = _bb_width(df, length, std)
+    return w.rolling(lookback).rank(pct=True).rename(f"bb_width_rank_{length}_{lookback}")
+
+
+@register("nr", "Narrow-range candle: 1 if this candle's range is the smallest of the last N (NR7 = 7)",
+          length=7)
+def _nr(df, length):
+    rng = df["high"] - df["low"]
+    is_min = rng <= rng.rolling(length).min()
+    return is_min.astype(float).where(rng.rolling(length).count() == length).rename(f"nr{length}")
+
+
+@register("inside_bar", "1 if the candle's high-low sits inside the previous candle's")
+def _inside_bar(df):
+    inside = (df["high"] <= df["high"].shift(1)) & (df["low"] >= df["low"].shift(1))
+    return inside.astype(float).where(df["high"].shift(1).notna()).rename("inside_bar")
+
+
+@register("atr_ratio", "ATR relative to its median over the last N candles (below 1 = quieter than usual)",
+          length=14, lookback=100)
+def _atr_ratio(df, length, lookback):
+    a = core.atr(df, length)
+    return (a / a.rolling(lookback).median()).rename(f"atr_ratio_{length}_{lookback}")
+
+
 @register("volume_sma", "Simple moving average of volume", length=20)
 def _volume_sma(df, length):
     return df["volume"].rolling(length).mean().rename(f"volume_sma_{length}")

@@ -7,8 +7,8 @@ works.
 
 from ..backtest.risk import AtrStop
 from .conditions import (
-    broke_resistance, broke_support, close, high, ind, low, touched_resistance, touched_support,
-    volume,
+    broke_resistance, broke_support, close, compression, high, ind, low, touched_resistance,
+    touched_support, volume,
 )
 from ..backtest.risk import LevelStop, LevelTarget, Risk
 from .conditions import near_resistance, near_support
@@ -168,8 +168,48 @@ def ema_trend(length: int = 50, slope_bars: int = 5) -> RuleStrategy:
     )
 
 
+def squeeze_breakout(channel: int = 20, squeeze: str = "bb", within: int = 6,
+                     trend_ema: int = 200) -> RuleStrategy:
+    """Channel breakout only shortly after volatility compression, in the trend's direction.
+
+    Long: compression (``squeeze`` = bb, nr7, inside or atr) in the last
+    ``within`` candles, close above the ``channel``-candle high, and close
+    above the ``trend_ema`` EMA (0 = no trend filter). Shorts mirror it.
+    Exit on the half-length opposite channel.
+    """
+    comp = compression(squeeze).within(within)
+    up = close > high.rolling_max(channel).shift(1)
+    down = close < low.rolling_min(channel).shift(1)
+    if trend_ema:
+        ema = ind("ema", length=trend_ema)
+        up, down = up & (close > ema), down & (close < ema)
+    half = max(channel // 2, 2)
+    return RuleStrategy(
+        long_entry=comp & up, short_entry=comp & down,
+        long_exit=close < low.rolling_min(half).shift(1), short_exit=close > high.rolling_max(half).shift(1),
+        name=f"squeeze_breakout_{squeeze}_{channel}", notes="compression then breakout with the trend",
+        params=dict(channel=channel, squeeze=squeeze, within=within, trend_ema=trend_ema),
+        default_risk=TREND_RISK,
+    )
+
+
+def ema_trend_filtered(length: int = 50, slope_bars: int = 10, squeeze: str = "none",
+                       within: int = 6) -> RuleStrategy:
+    """ema_trend, but entries only shortly after volatility compression (``squeeze`` = none for no filter)."""
+    base = ema_trend(length=length, slope_bars=slope_bars)
+    if squeeze != "none":
+        comp = compression(squeeze).within(within)
+        base.long_entry = base.long_entry & comp
+        base.short_entry = base.short_entry & comp
+    base.name = f"ema_trend_{length}_{slope_bars}_{squeeze}"
+    base.params = {**base.params, "squeeze": squeeze, "within": within}
+    return base
+
+
 LIBRARY = {
     "donchian_breakout": donchian_breakout,
+    "squeeze_breakout": squeeze_breakout,
+    "ema_trend_filtered": ema_trend_filtered,
     "ema_trend": ema_trend,
     "rules_ema_cross": ema_cross,
     "sr_bounce": sr_bounce,

@@ -124,6 +124,24 @@ def _count_logged(log_path: Path | None, symbol: str, split: str) -> int:
     return n
 
 
+def _logged_sharpes(log_path: Path | None, symbol: str, split: str) -> list[float]:
+    """Per-period Sharpe ratios of earlier logged trials (records that have one)."""
+    if log_path is None or not Path(log_path).exists():
+        return []
+    out = []
+    with open(log_path) as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            sr = rec.get("sr_daily")
+            if rec.get("symbol") == symbol and rec.get("split") == split and sr is not None \
+                    and math.isfinite(sr):
+                out.append(float(sr))
+    return out
+
+
 def _git_commit() -> str:
     try:
         return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
@@ -242,8 +260,10 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
     table = pd.DataFrame(rows)
     prior = _count_logged(log_path, exp.symbol, exp.split)
     n_total = prior + len(table)
-    srs = table["sr_daily"].dropna()
-    sr_var = float(srs.var(ddof=1)) if len(srs) > 1 else 0.0
+    # Variance of Sharpe across ALL trials (earlier logged ones and this run), so the
+    # deflation doesn't depend on how similar this run's combinations happen to be.
+    srs = _logged_sharpes(log_path, exp.symbol, exp.split) + table["sr_daily"].dropna().tolist()
+    sr_var = float(np.var(srs, ddof=1)) if len(srs) > 1 else 0.0
     defl = [deflated_sharpe(d, n_trials=n_total, sr_variance=sr_var) for d in table["_daily"]]
     table["psr"] = [d["psr"] for d in defl]
     table["dsr"] = [d["dsr"] for d in defl]

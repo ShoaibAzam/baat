@@ -78,3 +78,40 @@ def near_resistance(atr_mult: float = 0.5, **params) -> Condition:
     """Close is within ``atr_mult`` ATR below the nearest known resistance."""
     res = ind("sr_nearest", column="sr_resistance", **params)
     return (res - close <= atr_mult * ind("atr")) & (close <= res)
+
+
+# --- volatility compression ---------------------------------------------------------
+
+def bb_squeeze(pct: float = 0.2, length: int = 20, lookback: int = 120) -> Condition:
+    """Bollinger bandwidth in the lowest ``pct`` of the last ``lookback`` candles."""
+    return ind("bb_width_rank", length=length, lookback=lookback) <= pct
+
+
+def narrow_range(n: int = 7) -> Condition:
+    """This candle has the smallest high-low range of the last ``n`` (NR7 by default)."""
+    return ind("nr", length=n) > 0.5
+
+
+def inside_bar() -> Condition:
+    """This candle's range is inside the previous candle's."""
+    return ind("inside_bar") > 0.5
+
+
+def low_volatility(ratio: float = 0.8, length: int = 14, lookback: int = 100) -> Condition:
+    """ATR below ``ratio`` x its median over the last ``lookback`` candles."""
+    return ind("atr_ratio", length=length, lookback=lookback) < ratio
+
+
+COMPRESSION = {
+    "bb": bb_squeeze,
+    "nr7": narrow_range,
+    "inside": inside_bar,
+    "atr": low_volatility,
+}
+
+
+def compression(kind: str, **params) -> Condition:
+    """One of the compression conditions by name: 'bb', 'nr7', 'inside', 'atr'."""
+    if kind not in COMPRESSION:
+        raise ValueError(f"compression kind must be one of {list(COMPRESSION)}")
+    return COMPRESSION[kind](**params)

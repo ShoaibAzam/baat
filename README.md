@@ -251,6 +251,7 @@ Building blocks:
 | Arithmetic | `(close - ind("sma", length=20)) / ind("atr")` |
 | Direction | `obv.rising(10)`, `rsi.falling(3)`, `fast.crosses_above(slow)` |
 | Timing | `cond.within(3)` (true on any of the last 3 candles), `x.shift(n)` (n candles ago) |
+| Compression | `bb_squeeze(0.2)`, `narrow_range(7)`, `inside_bar()`, `low_volatility(0.8)`, `compression("nr7")` |
 | S/R | `touched_support()`, `touched_resistance()`, `broke_resistance(buffer_atr=0.25)`, `broke_support()`, `near_support(atr_mult=0.5)` |
 
 Rules can't look into the future: `shift` refuses negative values, and
@@ -407,8 +408,9 @@ more reliably than it can confirm them.
 - Edge study round 2: done (bounce vs sweep vs break, pivot vs round
   levels). No robust edge; see CHANGELOG. Saved hypothesis for out-of-sample
   data: failed sweeps of 4h pivot levels.
-- Volatility compression building blocks: Bollinger width, NR7, inside
-  bars, low-ATR regime, as filters.
+- Volatility compression: done. Compression is followed by smaller moves
+  here, not bigger; squeeze breakouts don't work; filters barely change the
+  EMA-trend lead. See CHANGELOG.
 - Pattern building blocks: causal ZigZag swings, `spring()` / `upthrust()`
   conditions, detections drawn on a chart.
 - S/R scoring fixes, only where the edge study shows a gain.
