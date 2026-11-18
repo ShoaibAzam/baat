@@ -1,0 +1,77 @@
+{
+  "version": "v1",
+  "created": "2026-11-18T01:57:39Z",
+  "source": "Binance spot klines (data.binance.vision), 1m; other timeframes resampled from 1m",
+  "symbols": [
+    "BTCUSDT"
+  ],
+  "columns": [
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "quote_volume",
+    "trades",
+    "taker_buy_base",
+    "taker_buy_quote"
+  ],
+  "splits": {
+    "train": {
+      "start": "2025-02-01T00:00:00Z",
+      "end": "2025-10-01T00:00:00Z"
+    },
+    "holdout": {
+      "start": "2025-10-01T00:00:00Z",
+      "end": "2025-12-01T00:00:00Z"
+    }
+  },
+  "notes": "Write-once. Tune on 'train'; touch 'holdout' only to evaluate a near-final strategy.",
+  "files": {
+    "BTCUSDT-1m.parquet": {
+      "symbol": "BTCUSDT",
+      "timeframe": "1m",
+      "rows": 436320,
+      "first_open": "2025-02-01T00:00:00Z",
+      "last_open": "2025-11-30T23:59:00Z",
+      "bytes": 23816146,
+      "sha256": "8cc974ef695e5070ef3072a869fd29437a483712ee4561795b5e0f9f691155a1"
+    },
+    "BTCUSDT-15m.parquet": {
+      "symbol": "BTCUSDT",
+      "timeframe": "15m",
+      "rows": 29088,
+      "first_open": "2025-02-01T00:00:00Z",
+      "last_open": "2025-11-30T23:45:00Z",
+      "bytes": 1980486,
+      "sha256": "3a6fb4911ea62bc969ad58b5992e10f15f119e1043352844889402f93e199110"
+    },
+    "BTCUSDT-1h.parquet": {
+      "symbol": "BTCUSDT",
+      "timeframe": "1h",
+      "rows": 7272,
+      "first_open": "2025-02-01T00:00:00Z",
+      "last_open": "2025-11-30T23:00:00Z",
+      "bytes": 511987,
+      "sha256": "bd6ad59ed9d808cb792c43af897c586a37db6617d25f6028befbf395976e5e14"
+    },
+    "BTCUSDT-4h.parquet": {
+      "symbol": "BTCUSDT",
+      "timeframe": "4h",
+      "rows": 1818,
+      "first_open": "2025-02-01T00:00:00Z",
+      "last_open": "2025-11-30T20:00:00Z",
+      "bytes": 125307,
+      "sha256": "667d28866be4836807854d725ee626fdfe4edc6d276039b86c63ed81ab96adb2"
+    },
+    "BTCUSDT-1d.parquet": {
+      "symbol": "BTCUSDT",
+      "timeframe": "1d",
+      "rows": 303,
+      "first_open": "2025-02-01T00:00:00Z",
+      "last_open": "2025-11-30T00:00:00Z",
+      "bytes": 27163,
+      "sha256": "d0f199f01a1725167a7247d17247e1fd370ea30f2be1aee305083d332d2821ce"
+    }
+  }
+}
