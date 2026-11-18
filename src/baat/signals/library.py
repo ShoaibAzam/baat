@@ -5,8 +5,10 @@ keyword parameters, so ``scripts/backtest.py --strategy sr_bounce --param top=3`
 works.
 """
 
+from ..backtest.risk import AtrStop
 from .conditions import (
-    broke_resistance, broke_support, close, ind, touched_resistance, touched_support, volume,
+    broke_resistance, broke_support, close, high, ind, low, touched_resistance, touched_support,
+    volume,
 )
 from ..backtest.risk import LevelStop, LevelTarget, Risk
 from .conditions import near_resistance, near_support
@@ -131,7 +133,44 @@ def sr_breakout_volume(top: int = 5, lookback: int = 720, buffer_atr: float = 0.
     )
 
 
+TREND_RISK = Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None, max_leverage=2.0)
+
+
+def donchian_breakout(entry: int = 20, exit: int = 10) -> RuleStrategy:
+    """Trend following: buy a close above the highest high of the last ``entry`` candles.
+
+    Exit a long on a close below the lowest low of the last ``exit`` candles
+    (shorts mirror it). Default risk: volatility-targeted size (25%/yr), a
+    wide 3 ATR protective stop, no target; the exit signal does the work.
+    """
+    up = close > high.rolling_max(entry).shift(1)
+    down = close < low.rolling_min(entry).shift(1)
+    long_exit = close < low.rolling_min(exit).shift(1)
+    short_exit = close > high.rolling_max(exit).shift(1)
+    return RuleStrategy(long_entry=up, short_entry=down, long_exit=long_exit, short_exit=short_exit,
+                        name=f"donchian_{entry}_{exit}", notes="channel breakout trend following",
+                        params=dict(entry=entry, exit=exit), default_risk=TREND_RISK)
+
+
+def ema_trend(length: int = 50, slope_bars: int = 5) -> RuleStrategy:
+    """Trend following: long while price is above a rising EMA, short below a falling one.
+
+    Enters when both hold, exits when price crosses back over the EMA.
+    Default risk as ``donchian_breakout``.
+    """
+    ema = ind("ema", length=length)
+    rising, falling = ema.rising(slope_bars), ema.falling(slope_bars)
+    return RuleStrategy(
+        long_entry=(close > ema) & rising, short_entry=(close < ema) & falling,
+        long_exit=close < ema, short_exit=close > ema,
+        name=f"ema_trend_{length}_{slope_bars}", notes="price vs sloping EMA",
+        params=dict(length=length, slope_bars=slope_bars), default_risk=TREND_RISK,
+    )
+
+
 LIBRARY = {
+    "donchian_breakout": donchian_breakout,
+    "ema_trend": ema_trend,
     "rules_ema_cross": ema_cross,
     "sr_bounce": sr_bounce,
     "sr_bounce_level_risk": sr_bounce_level_risk,

@@ -139,6 +139,14 @@ def _taker_buy_ratio(df, length):
     return core.taker_buy_ratio(df, length)
 
 
+@register("donchian", "Donchian channel: highest high / lowest low of the last N candles", length=20)
+def _donchian(df, length):
+    upper = df["high"].rolling(length).max()
+    lower = df["low"].rolling(length).min()
+    return pd.DataFrame({f"dc_upper_{length}": upper, f"dc_lower_{length}": lower,
+                         f"dc_mid_{length}": (upper + lower) / 2})
+
+
 @register("volume_sma", "Simple moving average of volume", length=20)
 def _volume_sma(df, length):
     return df["volume"].rolling(length).mean().rename(f"volume_sma_{length}")

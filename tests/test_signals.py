@@ -91,7 +91,7 @@ SMALL = {"lookback": 200}
 
 
 def small_params(name):
-    return {"rules_ema_cross": {}}.get(name, SMALL)
+    return SMALL if name.startswith("sr_") else {}
 
 
 @pytest.mark.parametrize("name", sorted(LIBRARY))
@@ -123,3 +123,17 @@ def test_describe_lists_rules():
     assert "touched_support" in text and "obv() rising(10)" in text
     assert any(line.split() == ["long_exit", "-"] for line in text.splitlines())
     assert "long_stop_level" in text  # level features are listed when set
+
+
+def test_donchian_breakout_rules(df):
+    sig = LIBRARY["donchian_breakout"](entry=20, exit=10).signals(df)
+    c, h, l = df["close"], df["high"], df["low"]
+    assert sig["long_entry"].equals((c > h.rolling(20).max().shift(1)))
+    assert sig["long_exit"].equals((c < l.rolling(10).min().shift(1)))
+    assert sig["long_entry"].sum() > 0
+
+
+def test_trend_strategies_carry_vol_target_risk():
+    for name in ("donchian_breakout", "ema_trend"):
+        r = LIBRARY[name]().default_risk
+        assert r.sizing == "vol_target" and r.target_rule is None

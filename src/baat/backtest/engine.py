@@ -96,6 +96,10 @@ def run_backtest(
 
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     atr_v = atr(df, risk.atr_period).to_numpy()
+    step_s = (df.index[1] - df.index[0]).total_seconds() if len(df) > 1 else 86400.0
+    bars_per_year = 365 * 24 * 3600 / step_s
+    ann_vol = (np.log(df["close"]).diff().rolling(risk.vol_lookback).std()
+               * np.sqrt(bars_per_year)).to_numpy()
     fund_n = _funding_counts(df.index, costs.funding_hours) if costs.funding_rate else np.zeros(len(df), int)
     days = df.index.normalize().asi8
     n = len(df)
@@ -113,13 +117,13 @@ def run_backtest(
     day_start_equity = balance
     peak = balance
 
-    def open_position(i, d, price, fee_rate, entry_type, stop, target):
+    def open_position(i, d, price, fee_rate, entry_type, stop, target, vol):
         nonlocal balance, pos
         if d * (price - stop) <= 0:   # fill would already be past the stop (gap): skip
             return
         if not risk.reward_ok(price, stop, target):
             return
-        qty = risk.size(balance, price, stop, costs)
+        qty = risk.size(balance, price, stop, costs, vol)
         if qty <= 0:
             return
         fee = qty * price * fee_rate
@@ -175,11 +179,13 @@ def run_backtest(
                     stop_lv, tgt_lv = levels(i - 1, d)
                     if risk.entry == "limit" and np.isfinite(limit_px):
                         pending = {"side": d, "price": limit_px, "expires": i - 1 + risk.limit_bars,
-                                   "atr": atr_v[i - 1], "stop_level": stop_lv, "target_level": tgt_lv}
+                                   "atr": atr_v[i - 1], "stop_level": stop_lv, "target_level": tgt_lv,
+                                   "vol": ann_vol[i - 1]}
                     elif risk.entry == "market":
                         entry = o[i] * (1 + d * slip)
                         stop, target = risk.stop_and_target(entry, d, atr_v[i - 1], stop_lv, tgt_lv)
-                        open_position(i, d, entry, costs.taker_fee, "market", stop, target)
+                        open_position(i, d, entry, costs.taker_fee, "market", stop, target,
+                                      ann_vol[i - 1])
 
         # 2) resting limit order
         if pending is not None and pos is None and not halted and not day_blocked:
@@ -192,7 +198,7 @@ def run_backtest(
             if fill is not None:
                 stop, target = risk.stop_and_target(px, d, pending["atr"], pending["stop_level"],
                                                     pending["target_level"])
-                open_position(i, d, fill, costs.maker_fee, "limit", stop, target)
+                open_position(i, d, fill, costs.maker_fee, "limit", stop, target, pending["vol"])
                 if pos is not None:
                     limit_filled_now = "price" if fill == px else "open"
                 pending = None

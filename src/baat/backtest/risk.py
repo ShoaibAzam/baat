@@ -5,8 +5,11 @@ A ``Risk`` bundles every decision that isn't "should I enter":
 - **entry**: ``"market"`` (next candle's open) or ``"limit"`` (a resting
   order at a price the strategy supplies, e.g. the support level, valid for
   ``limit_bars`` candles);
-- **size**: ``risk_per_trade`` of current equity is lost if the stop is
-  hit, capped by ``max_leverage``;
+- **size**: ``sizing="risk"`` (default): ``risk_per_trade`` of current
+  equity is lost if the stop is hit; ``sizing="vol_target"``: position
+  value = equity x ``vol_target`` / recent annualised volatility, so the
+  position's expected volatility is about ``vol_target`` (e.g. 0.25 =
+  25%/year) whatever the market is doing. Both are capped by ``max_leverage``;
 - **stop**: ``AtrStop``, ``LevelStop`` (just beyond the S/R level),
   ``PercentStop``; optionally trailing and/or moved to breakeven;
 - **target**: ``AtrTarget``, ``RMultipleTarget``, ``LevelTarget`` (just
@@ -144,10 +147,15 @@ class Risk:
     min_reward_r: float | None = None     # skip trades whose target is closer than this many R
     max_daily_loss: float | None = None   # e.g. 0.03: stop trading for the UTC day after -3%
     max_drawdown: float | None = None     # e.g. 0.20: stop trading for good after -20% from peak
+    sizing: str = "risk"                  # "risk" (from the stop) or "vol_target"
+    vol_target: float = 0.25              # annualised volatility per position for vol_target sizing
+    vol_lookback: int = 60                # candles of returns used to estimate volatility
 
     def __post_init__(self):
         if self.entry not in ("market", "limit"):
             raise ValueError("entry must be 'market' or 'limit'")
+        if self.sizing not in ("risk", "vol_target"):
+            raise ValueError("sizing must be 'risk' or 'vol_target'")
 
     @property
     def stop_rule(self):
@@ -174,12 +182,22 @@ class Risk:
         risk = abs(entry - stop)
         return risk > 0 and abs(target - entry) / risk >= self.min_reward_r
 
-    def size(self, equity: float, entry: float, stop: float, costs: CostModel) -> float:
-        """Quantity to trade, or 0 if the order would be too small."""
+    def size(self, equity: float, entry: float, stop: float, costs: CostModel,
+             ann_vol: float = math.nan) -> float:
+        """Quantity to trade, or 0 if the order would be too small.
+
+        ``ann_vol`` (annualised volatility known before the entry) is needed
+        for ``sizing="vol_target"``; without it no trade is taken.
+        """
         dist = abs(entry - stop)
         if equity <= 0 or dist <= 0 or not math.isfinite(dist):
             return 0.0
-        qty = equity * self.risk_per_trade / dist
+        if self.sizing == "vol_target":
+            if not (math.isfinite(ann_vol) and ann_vol > 0):
+                return 0.0
+            qty = equity * self.vol_target / ann_vol / entry
+        else:
+            qty = equity * self.risk_per_trade / dist
         max_notional = equity * min(self.max_leverage, costs.max_leverage)
         qty = min(qty, max_notional / entry)
         if costs.qty_step:
@@ -189,7 +207,9 @@ class Risk:
         return qty
 
     def describe(self) -> str:
-        parts = [f"risk {self.risk_per_trade:.1%}/trade", f"entry {self.entry}"
+        size = (f"vol target {self.vol_target:.0%}/yr ({self.vol_lookback} bars)"
+                if self.sizing == "vol_target" else f"risk {self.risk_per_trade:.1%}/trade")
+        parts = [size, f"entry {self.entry}"
                  + (f" ({self.limit_bars} bars)" if self.entry == "limit" else ""),
                  f"stop {self.stop_rule}", f"target {self.target_rule}"]
         for name, label in [("trail_atr", "trail {:g} ATR"), ("breakeven_r", "breakeven at {:g}R"),

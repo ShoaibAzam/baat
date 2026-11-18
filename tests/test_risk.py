@@ -215,3 +215,27 @@ def test_no_look_ahead_with_limits_and_trailing():
     pd.testing.assert_series_equal(a.equity[:cut], b.equity[:cut])
     pd.testing.assert_frame_equal(a.trades[a.trades["exit_time"] <= cut].reset_index(drop=True),
                                   b.trades[b.trades["exit_time"] <= cut].reset_index(drop=True))
+
+
+# --- volatility-targeted sizing ------------------------------------------------------------
+
+def test_vol_target_sizing_formula():
+    from baat.backtest.risk import Risk as R
+    r = R(sizing="vol_target", vol_target=0.25)
+    qty = r.size(10_000, 100.0, 95.0, COSTS, ann_vol=0.5)
+    assert qty * 100.0 == pytest.approx(10_000 * 0.25 / 0.5)       # 5,000 notional
+    assert r.size(10_000, 100.0, 95.0, COSTS, ann_vol=float("nan")) == 0.0
+    capped = R(sizing="vol_target", vol_target=1.0, max_leverage=2).size(10_000, 100, 95, COSTS, 0.1)
+    assert capped * 100 == pytest.approx(20_000)
+    with pytest.raises(ValueError):
+        R(sizing="kelly")
+
+
+def test_vol_target_in_engine_uses_volatility_known_before_entry():
+    df = make_candles(n=400, freq="1h", seed=12)
+    script = {300: {"long_entry": True}}
+    res = run_backtest(df, Script(script), risk=Risk(sizing="vol_target", vol_target=0.2, max_leverage=50),
+                       costs=COSTS)
+    t = res.trades.iloc[0]
+    vol = (np.log(df["close"]).diff().rolling(60).std() * np.sqrt(365 * 24)).iloc[300]
+    assert t.notional == pytest.approx(10_000 * 0.2 / vol, rel=1e-9)

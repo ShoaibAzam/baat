@@ -99,6 +99,14 @@ class Feature:
     def rolling_mean(self, n: int) -> "Feature":
         return Feature(lambda c: self.evaluate(c).rolling(n).mean(), f"mean({self.label}, {n})")
 
+    def rolling_max(self, n: int) -> "Feature":
+        """Highest value over the last ``n`` candles (including this one)."""
+        return Feature(lambda c: self.evaluate(c).rolling(n).max(), f"max({self.label}, {n})")
+
+    def rolling_min(self, n: int) -> "Feature":
+        """Lowest value over the last ``n`` candles (including this one)."""
+        return Feature(lambda c: self.evaluate(c).rolling(n).min(), f"min({self.label}, {n})")
+
     def rising(self, n: int = 1) -> "Condition":
         """Higher than ``n`` candles ago."""
         return Condition(lambda c: self.evaluate(c).diff(n) > 0, f"{self.label} rising({n})")
