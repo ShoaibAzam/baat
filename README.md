@@ -271,9 +271,8 @@ python scripts/backtest.py --direction long --profile binance_spot
   - Check the live fee schedule before relying on these rates.
 - **Direction:** `--direction both|long|short`, or
   `run_backtest(..., direction="long")`.
-- **Risk (basic version):** risk a fixed % of equity per trade (default 1%).
-  The position size follows from the stop distance (ATR-based), capped by
-  a maximum leverage (default 3x).
+- **Risk:** see "Risk management" below. Default: 1% of equity per trade,
+  ATR stop and target, maximum 3x leverage.
 - **Timing:** a signal at a candle's close executes at the next open.
   - The stop fills at the stop price, or at the open if the candle gapped
     past it.
@@ -286,33 +285,63 @@ python scripts/backtest.py --direction long --profile binance_spot
 
 The built-in `ema_cross` strategy is there to check the engine, not to trade.
 
+## Risk management
+
+A `Risk` holds every decision except "should I enter". Any strategy can be
+run with any risk setup.
+
+| Setting | Options | Command line |
+|---|---|---|
+| Size | `risk_per_trade` (% of equity lost at the stop), capped by `max_leverage` | `--risk 0.01 --max-leverage 3` |
+| Entry | `"market"` (next open) or `"limit"`: an order resting at the strategy's price (e.g. the support level) for `limit_bars` candles | `--entry limit --limit-bars 3` |
+| Stop | `AtrStop(1.5)`, `LevelStop(0.25)` (just beyond the S/R level), `PercentStop(0.02)` | `--stop level:0.25` |
+| Target | `AtrTarget(3)`, `RMultipleTarget(2)` (2x the risk), `LevelTarget()` (just before the next level), `None` | `--target r:2` |
+| Trailing stop | `trail_atr`: follows the close at N ATR, never moves back | `--trail-atr 2` |
+| Breakeven | `breakeven_r`: stop moves to the entry once the trade is N R in profit | `--breakeven-r 1` |
+| Time exit | `max_bars`: close after N candles | `--max-bars 48` |
+| Reward filter | `min_reward_r`: skip trades whose target is under N R away | `--min-reward-r 1.5` |
+| Daily loss limit | `max_daily_loss`: after this loss, close and stop for the rest of the UTC day | `--daily-loss 0.03` |
+| Kill switch | `max_drawdown`: after this fall from the peak, close and stop for good | `--max-dd 0.2` |
+
+```python
+from baat.backtest import Risk, LevelStop, LevelTarget
+risk = Risk(risk_per_trade=0.01, entry="limit", stop=LevelStop(0.5), target=LevelTarget(),
+            min_reward_r=1.5, trail_atr=2.0, max_daily_loss=0.03, max_drawdown=0.2)
+```
+
+Fill rules, cautious by design:
+- **Limit orders** fill at their price (or a better open), with the maker fee
+  and no slippage.
+- **On the candle a limit order fills,** only the stop is checked, because
+  we can't tell whether the target came before or after the fill.
+- **A limit fill that would already be past its stop** (price gapped through
+  both) is skipped.
+- **Trailing stops, breakeven and time exits** update at a candle's close and
+  apply from the next candle.
+
+Strategies can supply the prices these rules need: `long_entry_price`,
+`long_stop_level` and `long_target_level`, plus the short equivalents. They
+can also carry a `default_risk` they were designed for, e.g.
+`sr_limit_bounce` rests a limit order at the support, with the stop beyond
+it and the target before the next resistance.
+
 ## Roadmap
 
 Done: data layer, frozen reference set, S/R in a package, look-ahead-free
-levels, edge study, plug-in indicators, simulator with basic risk,
-condition/strategy builder. See [CHANGELOG.md](CHANGELOG.md).
+levels, edge study, plug-in indicators, simulator, condition/strategy
+builder, risk module. See [CHANGELOG.md](CHANGELOG.md).
 
-The order is: finish the framework (steps 1 and 2), then use it to search
-for an edge (step 3) and only then go further.
+The order is: finish the framework (step 1), then use it to search for an
+edge (step 2) and only then go further.
 
-**1. Full risk module**
-- Stop types: ATR, beyond the S/R level (`sr_events` already records the
-  level involved), trailing, time-based.
-- Entry types: limit orders resting at the level, not just market orders
-  at the next open (closer to how the edge study measured touches).
-- Targets: ATR, next S/R level, risk multiple.
-- Account limits: maximum open positions, daily loss limit, maximum
-  drawdown kill switch.
-- Interchangeable: any strategy can be run with any risk setup.
-
-**2. Experiment runner**
+**1. Experiment runner**
 - Run a list of strategy/risk combinations on `train` with walk-forward
   testing.
 - Rank them against random entries and buy-and-hold in one table.
 - Log every experiment (settings and results), so we always know how many
   ideas were tried. With enough tries, something always looks good by luck.
 
-**3. Edge search, using the framework**
+**2. Edge search, using the framework**
 - S/R scoring fixes:
   - swing size in ATR units;
   - a maximum cluster width;
@@ -326,14 +355,14 @@ for an edge (step 3) and only then go further.
 - Other level types: volume profile, previous day/week highs and lows.
 - Trend and volatility filters (ADX, ATR regime).
 
-**4. Holdout check**
+**3. Holdout check**
 - Run the final candidate once on `holdout`. If it fails, go back; don't
   tune on the holdout.
 
-**5. Paper trading**
+**4. Paper trading**
 - First pick an exchange that's legitimately reachable from your location:
   Binance refuses this network, which likely includes its testnet.
 - Then run the strategy live on paper for weeks before using any money.
 
-**6. Live trading** with small size and hard limits: maximum loss per day,
+**5. Live trading** with small size and hard limits: maximum loss per day,
 a kill switch, and alerts.
