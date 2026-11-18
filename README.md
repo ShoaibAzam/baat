@@ -92,6 +92,7 @@ src/baat/
   data/         parse Binance files, validate, resample, download, load_ohlcv
   indicators/   EMA, RSI, ATR, VWAP (plain pandas, tested against pandas-ta)
   levels/       S/R: pivots -> clusters -> scored levels
+  edge/         edge study: level touches, outcomes, placebo comparison
   viz/          plotly charts (drawing only)
   signals/      (next) strategy rules
   backtest/     (next) event-driven simulator with fees and slippage
@@ -147,34 +148,69 @@ Scoring is still the original formula, in both versions:
 - The score ignores recency, breaks through the level, support turning into
   resistance, and volume.
 
+## Edge study: do levels work?
+
+```bash
+python scripts/edge_study.py                      # 1h, train split
+python scripts/edge_study.py --tf 4h
+python scripts/edge_study.py --chart-start 2025-09-01 --chart-end 2025-10-01 --show
+```
+
+How a touch is measured (all on causal levels):
+
+1. **Touch:** a candle trades at a top-5 level that was known before the
+   candle opened, coming from one side. From above, the level is support
+   (expect a bounce up); from below, it's resistance (expect a turn down).
+2. **Outcome**, measured from the level:
+   - **hit**: price moves 2 ATR away in the expected direction;
+   - **miss**: price breaks 1 ATR through the level first;
+   - **timeout**: neither happens within 48 candles.
+
+   If one candle reaches both target and stop, it counts as a miss.
+3. **Placebo:** the same measurement on the real levels moved up or down by
+   a random 1 to 4 ATR, repeated 200 times. This shows what chance looks
+   like.
+
+Output:
+- a table (real vs placebo, split by support/resistance and by level rank)
+  and a one-line verdict;
+- a CSV of every touch;
+- a chart showing each prediction: when the level appeared, where price
+  touched it, and whether it hit or missed.
+
+**Result so far (train split, current scoring): the levels show no edge.**
+See the CHANGELOG entry for the numbers.
+
 ## Roadmap
 
 Done: data layer, frozen reference set, S/R moved into the package with its
-behaviour pinned by tests, look-ahead-free levels. See
+behaviour pinned by tests, look-ahead-free levels, edge study. See
 [CHANGELOG.md](CHANGELOG.md) for details.
 
-**4. Scoring fixes** (each one switchable, compared with the current version)
-- Swing size in ATR units instead of a window-dependent rank.
-- A maximum cluster width.
-- Count equal neighbouring highs/lows once.
-- Weight recent touches more.
-- Count breaks through a level.
-- Track support turning into resistance and vice versa.
+**4. Scoring fixes, judged by the edge study**
+- Each change is switchable and kept only if it improves the hit rate
+  relative to placebo:
+  - swing size in ATR units instead of a window-dependent rank;
+  - a maximum cluster width;
+  - count equal neighbouring highs/lows once;
+  - weight recent touches more;
+  - count breaks through a level;
+  - track support turning into resistance and vice versa.
+- Also test the opposite idea: on 4h, price broke through real levels
+  *more* often than through random lines, so measure breakouts as well as
+  bounces.
+- Gate: if nothing beats placebo, rethink the level idea (e.g. volume-profile
+  levels, previous day/week highs and lows) before building a strategy on
+  it.
 
-**5. Edge study** (on `train` only)
-- Log every time price touches a level and what happens next: bounce by
-  X ATR, break by Y ATR, or neither, within N candles.
-- Compare with the same measurement at random price points.
-- Done when: we know whether levels (and which scoring) beat random. If they
-  don't, revisit before building strategies on them.
-
-**6. Backtester and a first strategy**
-- An event-driven simulator: fees (~0.1% per side on spot), slippage,
-  position size from stop distance.
-- First rule: trade at a level, stop beyond it, target the next level.
+**5. Backtester and a first strategy**
+- An event-driven simulator: fees (~0.1% per side on spot, which is roughly
+  0.3 of a 1h ATR per round trip), slippage, position size from stop
+  distance.
+- First rule: whatever the edge study supports.
 - Tune with walk-forward testing inside `train`.
 
-**7. Filters**, each added only if it measurably improves step 6:
+**6. Filters**, each added only if it measurably improves step 5:
 - trend: EMA slope or ADX;
 - volatility regime;
 - RSI divergence;
@@ -182,14 +218,14 @@ behaviour pinned by tests, look-ahead-free levels. See
 - volume-profile levels;
 - previous day/week highs and lows.
 
-**8. Holdout check**
+**7. Holdout check**
 - Run the final candidate once on `holdout`. If it fails, go back; don't
   tune on the holdout.
 
-**9. Paper trading**
+**8. Paper trading**
 - First pick an exchange that's legitimately reachable from your location:
   Binance refuses this network, which likely includes its testnet.
 - Then run the strategy live on paper for weeks before using any money.
 
-**10. Live trading** with small size and hard limits: maximum loss per day,
+**9. Live trading** with small size and hard limits: maximum loss per day,
 a kill switch, and alerts.
