@@ -95,11 +95,13 @@ src/baat/
   levels/       S/R: pivots -> clusters -> scored levels
   edge/         edge study: level touches, outcomes, placebo comparison
   backtest/     simulator: costs, risk/sizing, engine, metrics, benchmarks
+  experiments/  experiment runner and statistics (Deflated Sharpe)
   signals/      condition builder and strategy library (plug-and-play rules)
   viz/          plotly charts (drawing only)
   execution/    (later) paper/live trading
 scripts/        command-line entry points
 strategies/     your own strategy files (run with backtest.py --file)
+experiments/    experiment files and trials.jsonl, the log of every trial
 tests/          pytest; fixtures pin S/R and indicator output
 data/reference/ frozen datasets (committed)
 archive/        the earlier Coinbase API attempt, kept for reference
@@ -292,7 +294,7 @@ run with any risk setup.
 
 | Setting | Options | Command line |
 |---|---|---|
-| Size | `risk_per_trade` (% of equity lost at the stop), capped by `max_leverage` | `--risk 0.01 --max-leverage 3` |
+| Size | `risk_per_trade` (% of equity lost at the stop), or `sizing="vol_target"` with `vol_target=0.25` (position sized so its volatility is ~25%/yr); both capped by `max_leverage` | `--risk 0.01 --max-leverage 3` |
 | Entry | `"market"` (next open) or `"limit"`: an order resting at the strategy's price (e.g. the support level) for `limit_bars` candles | `--entry limit --limit-bars 3` |
 | Stop | `AtrStop(1.5)`, `LevelStop(0.25)` (just beyond the S/R level), `PercentStop(0.02)` | `--stop level:0.25` |
 | Target | `AtrTarget(3)`, `RMultipleTarget(2)` (2x the risk), `LevelTarget()` (just before the next level), `None` | `--target r:2` |
@@ -325,44 +327,88 @@ can also carry a `default_risk` they were designed for, e.g.
 `sr_limit_bounce` rests a limit order at the support, with the stop beyond
 it and the target before the next resistance.
 
+## Experiments (judging strategies honestly)
+
+```bash
+python scripts/run_experiment.py experiments/trend_baseline_ema.py
+python scripts/run_experiment.py experiments/trend_baseline.py --no-log   # dry run, not counted
+```
+
+An experiment file defines a grid of strategy parameters, risk setups,
+timeframes and directions:
+
+```python
+EXPERIMENT = Experiment(
+    name="trend_baseline_ema", strategy="ema_trend",
+    grid={"length": [30, 50, 100], "slope_bars": [3, 5, 10]},
+    risks={"vol25": Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None)},
+    timeframes=["4h", "6h"], directions=["long", "both"], folds=4,
+)
+```
+
+For every combination the runner reports:
+
+| Column | Meaning | Want |
+|---|---|---|
+| return, max DD | full `train` period, after costs | |
+| folds + | profitable in how many of the consecutive time windows | most or all |
+| random ≥ | share of random-entry runs (same risk and costs) that did as well | under 5% |
+| neighbours | median return of the combinations one grid step away | similar to the row itself |
+| PSR | probability the true Sharpe is above 0, given sample length, skew and fat tails | |
+| DSR | the same, against the best Sharpe expected by luck from all trials so far | above 0.95 |
+
+It also runs a **walk-forward selection**: in each fold, pick the combination
+that did best in the earlier folds and record how it does in this one. That
+tests the whole "tune, then trade" process, not just one lucky setting.
+
+Every combination is appended to `experiments/trials.jsonl`. The log is
+committed, and Deflated Sharpe counts **all** trials ever logged for the
+same symbol and split, including the 74 informal ones from before the
+runner existed. Use `--no-log` only for dry runs whose results you won't
+act on.
+
+### Validation checklist for every candidate strategy
+
+- [ ] Uses only causal inputs (look-ahead tests pass)
+- [ ] Beats most random-entry runs (random ≥ under 5%), not just buy-and-hold
+- [ ] Positive after costs (fees, slippage, funding)
+- [ ] Deflated Sharpe above 0.95, with every trial logged
+- [ ] Holds up across walk-forward folds
+- [ ] Holds up with nearby parameter values
+- [ ] Run once on `holdout`; if it fails, go back and don't tune on the holdout
+
 ## Roadmap
 
 Done: data layer, frozen reference set, S/R in a package, look-ahead-free
 levels, edge study, plug-in indicators, simulator, condition/strategy
-builder, risk module. See [CHANGELOG.md](CHANGELOG.md).
+builder, risk module (incl. volatility targeting), experiment runner with
+Deflated Sharpe and a trial log. See [CHANGELOG.md](CHANGELOG.md).
 
-The order is: finish the framework (step 1), then use it to search for an
-edge (step 2) and only then go further.
+The framework is complete; next is the edge search. Data is limited to the
+current 10 months of BTCUSDT for now, so the framework can rule ideas out
+more reliably than it can confirm them.
 
-**1. Experiment runner**
-- Run a list of strategy/risk combinations on `train` with walk-forward
-  testing.
-- Rank them against random entries and buy-and-hold in one table.
-- Log every experiment (settings and results), so we always know how many
-  ideas were tried. With enough tries, something always looks good by luck.
+**1. Edge search** (following the research summary, minus the data items)
+- Trend baseline: done as a first pass (Donchian, EMA trend). It is the
+  benchmark later ideas have to beat.
+- Edge study round 2: break-and-hold vs sweep-and-reclaim at our levels;
+  round-number levels as a new level type.
+- Volatility compression building blocks: Bollinger width, NR7, inside
+  bars, low-ATR regime, as filters.
+- Pattern building blocks: causal ZigZag swings, `spring()` / `upthrust()`
+  conditions, detections drawn on a chart.
+- S/R scoring fixes, only where the edge study shows a gain.
+- Waiting on data access: funding, open interest and long/short ratio
+  filters; historical funding costs; more history and more assets.
 
-**2. Edge search, using the framework**
-- S/R scoring fixes:
-  - swing size in ATR units;
-  - a maximum cluster width;
-  - count equal highs/lows once;
-  - recency weighting;
-  - breaks;
-  - support turning into resistance.
-- Bounces vs breakouts (on 4h, price broke real levels more often than
-  random lines).
-- Confirmation from OBV, volume, and taker buy/sell flow.
-- Other level types: volume profile, previous day/week highs and lows.
-- Trend and volatility filters (ADX, ATR regime).
-
-**3. Holdout check**
+**2. Holdout check**
 - Run the final candidate once on `holdout`. If it fails, go back; don't
   tune on the holdout.
 
-**4. Paper trading**
+**3. Paper trading**
 - First pick an exchange that's legitimately reachable from your location:
   Binance refuses this network, which likely includes its testnet.
 - Then run the strategy live on paper for weeks before using any money.
 
-**5. Live trading** with small size and hard limits: maximum loss per day,
+**4. Live trading** with small size and hard limits: maximum loss per day,
 a kill switch, and alerts.

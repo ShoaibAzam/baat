@@ -210,8 +210,10 @@ class RuleStrategy:
     params: dict = field(default_factory=dict)
     default_risk: object = None
 
-    def signals(self, df: pd.DataFrame) -> pd.DataFrame:
-        cache = FeatureCache(df)
+    def signals(self, df: pd.DataFrame, cache: FeatureCache | None = None) -> pd.DataFrame:
+        """Evaluate every rule on ``df``. Pass a shared ``cache`` to reuse indicators across strategies."""
+        if cache is None or cache.df is not df:
+            cache = FeatureCache(df)
         cols = {}
         for col in SIGNAL_COLUMNS:
             rule = getattr(self, col) or NEVER

@@ -11,13 +11,81 @@ Tags used below:
 
 ## Next up
 
-Detailed in the README roadmap. In order:
+Detailed in the README roadmap. Data stays at the current 10 months of
+BTCUSDT for now. In order:
 
-1. Experiment runner (combinations, walk-forward, ranking vs random, experiment log)
-2. Edge search with the framework
-3. One evaluation on `holdout`
-4. Choose an exchange you can legitimately reach, then paper trading
-5. Live trading, small size, hard risk limits
+1. Edge study round 2: break-and-hold vs sweep-and-reclaim, round-number levels
+2. Volatility-compression building blocks (Bollinger width, NR7, inside bars)
+3. Pattern building blocks (causal ZigZag, spring/upthrust)
+4. One evaluation on `holdout` for any candidate that passes the checklist
+5. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-18: Experiment runner, Deflated Sharpe, volatility targeting, trend baseline
+
+The last framework piece, built with the validation ideas from the owner's
+research summary (multiple-testing control, volatility targeting, trend
+baseline first). Data items from that summary are deferred: we can't
+download more data from this network.
+
+### Added
+- **`baat.experiments.stats`:** per-period Sharpe, Probabilistic Sharpe,
+  expected best-of-N Sharpe, and Deflated Sharpe (Bailey & López de Prado).
+  A test shows the best of 200 random strategies looks good on its own
+  (PSR above 0.9) but fails the deflated test.
+- **`baat.experiments.run_experiment`:**
+  - runs strategy parameters × risk setups × timeframes × directions;
+  - for each combination: full-period results, results in each of N
+    consecutive folds, random-entry comparison, PSR/DSR, and parameter-
+    neighbour returns;
+  - walk-forward selection per timeframe: pick the best on earlier folds,
+    trade it in the next;
+  - signals are computed once per combination and reused across folds.
+- **Trial log** `experiments/trials.jsonl`, committed.
+  - It records every combination run, with the commit hash.
+  - DSR counts all logged trials for the symbol and split. It's seeded with
+    74 informal trials from before the runner existed.
+  - `--no-log` is for dry runs.
+- **`Risk(sizing="vol_target", vol_target=0.25, vol_lookback=60)`:** the
+  position is sized from recent annualised volatility known before the
+  entry.
+- **Trend strategies:** `donchian_breakout` and `ema_trend`, with
+  volatility-targeted default risk. Also a `donchian` indicator and
+  `Feature.rolling_max` / `rolling_min`.
+- **Scripts and files:** `scripts/run_experiment.py` (ranked table,
+  walk-forward summary, verdict, CSVs, chart of the top equity curves) and
+  `experiments/trend_baseline.py` / `trend_baseline_ema.py`.
+- README: an experiments section and the validation checklist every
+  candidate must pass.
+- 178 tests in total.
+
+### First experiments: trend baseline (train split, 4 folds, vol target 25%/yr, 3 ATR stop, no target)
+
+| Experiment | Best combination | Trades | Return | Max DD | Folds + | Random ≥ | Neighbours | PSR | DSR |
+|---|---|---|---|---|---|---|---|---|---|
+| Donchian (32 combos) | 6h, entry 30 / exit 20, long | 8 | +3.2% | -9% | 2/4 | 80% | +1.4% | 0.64 | 0.13 |
+| EMA trend (36 combos) | 6h, EMA 50, slope 10, long | 15 | +16.9% | -6% | 3/4 | 10% | +5.1% | 0.90 | 0.47 |
+
+Buy-and-hold over the same evaluation periods: +24.8% (4h) and +35.9% (6h),
+with drawdowns around -25%. The periods differ slightly because the
+200-candle warm-up covers more time on 6h.
+
+Walk-forward (tune on earlier folds, trade the next):
+- **Donchian:** -4.9% (4h) and -7.4% (6h).
+- **EMA trend:** +2.4% (4h) and +5.4% (6h), against median combinations of
+  -1.6% and -3.7%.
+
+- **Nothing passes the bar.** The DSR penalty is real: 142 trials counted so
+  far.
+- **EMA trend on 6h, long-only, is the most promising lead.** It's
+  profitable in 3/4 folds, its neighbours are positive, walk-forward is
+  positive, and its drawdown is a quarter of buy-and-hold's. But 15 trades
+  is far too few to separate skill from luck.
+- **Long+short is worse than long-only** across both families in this
+  mostly rising period.
+- **Donchian breakouts don't work here,** with few trades and most random
+  runs doing as well.
 
 ---
 
