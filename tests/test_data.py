@@ -1,0 +1,193 @@
+import hashlib
+import io
+import json
+import zipfile
+
+import pandas as pd
+import pytest
+
+from baat.data import (
+    DataValidationError, find_gaps, load_ohlcv, read_kline_file, resample,
+    validate_ohlcv, verify_reference,
+)
+from baat.data.download import download_month, month_range
+from baat.data.reference import split_bounds
+from tests.conftest import make_candles
+
+ROW_US = "1738368000000000,102429.56,102431.38,102333.00,102333.01,13.95,1738368059999999,1428274.95,3208,2.41,247693.80,0"
+ROW_US2 = "1738368060000000,102333.01,102360.02,102328.29,102340.67,6.13,1738368119999999,628315.57,1939,3.99,408551.32,0"
+ROW_MS = "1609459200000,28923.63,28961.66,28913.12,28961.66,27.45,1609459259999,794382.0,1292,16.77,485390.8,0"
+
+
+# --- binance parsing ---------------------------------------------------------
+
+def test_read_microsecond_csv(tmp_path):
+    p = tmp_path / "k.csv"
+    p.write_text(f"{ROW_US}\n{ROW_US2}\n")
+    df = read_kline_file(p)
+    assert df.index[0] == pd.Timestamp("2025-02-01", tz="UTC")
+    assert list(df.columns)[:5] == ["open", "high", "low", "close", "volume"]
+    assert df["trades"].dtype == "int64"
+    assert len(df) == 2
+
+
+def test_read_millisecond_csv_with_header(tmp_path):
+    p = tmp_path / "k.csv"
+    p.write_text("open_time,open,high,low,close,volume,close_time,quote_volume,count,"
+                 "taker_buy_volume,taker_buy_quote_volume,ignore\n" + ROW_MS + "\n")
+    df = read_kline_file(p)
+    assert df.index[0] == pd.Timestamp("2021-01-01", tz="UTC")
+
+
+def test_read_zip(tmp_path):
+    p = tmp_path / "k.zip"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("k.csv", f"{ROW_US}\n")
+    assert len(read_kline_file(p)) == 1
+
+
+# --- validation -----------------------------------------------------------------
+
+def test_validate_good(candles):
+    validate_ohlcv(candles, "1m")
+
+
+def test_validate_detects_gap(candles):
+    gappy = candles.drop(candles.index[100:105])
+    with pytest.raises(DataValidationError, match="gaps"):
+        validate_ohlcv(gappy, "1m")
+    validate_ohlcv(gappy, "1m", allow_gaps=True)
+    gaps = find_gaps(gappy, "1m")
+    assert len(gaps) == 1 and gaps["missing"].iloc[0] == 5
+
+
+def test_validate_detects_bad_high(candles):
+    bad = candles.copy()
+    bad.iloc[3, bad.columns.get_loc("high")] = bad["low"].iloc[3] - 1
+    with pytest.raises(DataValidationError, match="high"):
+        validate_ohlcv(bad)
+
+
+def test_validate_requires_utc(candles):
+    with pytest.raises(DataValidationError, match="UTC"):
+        validate_ohlcv(candles.tz_convert(None))
+
+
+# --- resampling -------------------------------------------------------------
+
+def test_resample_aggregates(candles):
+    h = resample(candles, "1h")
+    assert len(h) == 10  # 600 minutes, aligned to the hour
+    first = candles.iloc[:60]
+    row = h.iloc[0]
+    assert row["open"] == first["open"].iloc[0]
+    assert row["close"] == first["close"].iloc[-1]
+    assert row["high"] == first["high"].max()
+    assert row["low"] == first["low"].min()
+    assert row["volume"] == pytest.approx(first["volume"].sum())
+    assert row["trades"] == first["trades"].sum()
+    validate_ohlcv(h, "1h")
+
+
+def test_resample_drops_partial_bins(candles):
+    h = resample(candles.iloc[30:], "1h")  # first hour incomplete
+    assert h.index[0] == pd.Timestamp("2025-03-01 01:00", tz="UTC")
+    gappy = candles.drop(candles.index[200:201])  # hour 3 is missing a minute
+    assert pd.Timestamp("2025-03-01 03:00", tz="UTC") not in resample(gappy, "1h").index
+
+
+def test_resample_rejects_finer_target(candles):
+    with pytest.raises(ValueError):
+        resample(resample(candles, "1h"), "15m")
+
+
+# --- download ---------------------------------------------------------------
+
+class FakeResponse:
+    def __init__(self, content):
+        self.content = content
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, chunk_size):
+        yield self.content
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+class FakeSession:
+    def __init__(self, payload, checksum=None):
+        self.payload = payload
+        self.checksum = checksum or hashlib.sha256(payload).hexdigest()
+        self.calls = []
+
+    def get(self, url, **kw):
+        self.calls.append(url)
+        if url.endswith(".CHECKSUM"):
+            return FakeResponse(f"{self.checksum}  file.zip\n".encode())
+        return FakeResponse(self.payload)
+
+
+def test_download_once_then_skip(tmp_path):
+    s = FakeSession(b"zipbytes")
+    p = download_month("BTCUSDT", "1m", "2025-02", dest=tmp_path, session=s)
+    assert p.name == "BTCUSDT-1m-2025-02.zip" and p.read_bytes() == b"zipbytes"
+    assert s.calls[1].endswith("/BTCUSDT/1m/BTCUSDT-1m-2025-02.zip")
+    download_month("BTCUSDT", "1m", "2025-02", dest=tmp_path, session=s)
+    assert len(s.calls) == 2  # second run made no requests
+
+
+def test_download_checksum_mismatch(tmp_path):
+    s = FakeSession(b"zipbytes", checksum="0" * 64)
+    with pytest.raises(IOError, match="Checksum"):
+        download_month("BTCUSDT", "1m", "2025-02", dest=tmp_path, session=s)
+    assert not list(tmp_path.glob("*.zip"))
+
+
+def test_month_range():
+    assert month_range("2024-11", "2025-02") == ["2024-11", "2024-12", "2025-01", "2025-02"]
+
+
+# --- loading from a reference folder -----------------------------------------
+
+@pytest.fixture
+def fake_reference(tmp_path, monkeypatch):
+    folder = tmp_path / "reference" / "v1"
+    folder.mkdir(parents=True)
+    m = make_candles(n=3 * 24 * 60, start="2025-03-01")
+    path = folder / "TESTUSDT-1m.parquet"
+    m.to_parquet(path)
+    manifest = {
+        "files": {path.name: {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}},
+        "splits": {
+            "train": {"start": "2025-03-01T00:00:00Z", "end": "2025-03-03T00:00:00Z"},
+            "holdout": {"start": "2025-03-03T00:00:00Z", "end": "2025-03-04T00:00:00Z"},
+        },
+    }
+    (folder / "MANIFEST.json").write_text(json.dumps(manifest))
+    monkeypatch.setenv("BAAT_DATA_DIR", str(tmp_path))
+    return folder
+
+
+def test_load_reference_resamples_and_splits(fake_reference):
+    h = load_ohlcv("TESTUSDT", "1h")
+    assert len(h) == 72
+    train = load_ohlcv("TESTUSDT", "1h", split="train")
+    hold = load_ohlcv("TESTUSDT", "1h", split="holdout")
+    assert len(train) == 48 and len(hold) == 24
+    assert train.index.max() < hold.index.min()
+    part = load_ohlcv("TESTUSDT", "1h", start="2025-03-02", end="2025-03-02 06:00")
+    assert len(part) == 6
+
+
+def test_verify_reference_detects_change(fake_reference):
+    verify_reference()
+    p = fake_reference / "TESTUSDT-1m.parquet"
+    p.write_bytes(p.read_bytes() + b"x")
+    with pytest.raises(ValueError, match="sha256"):
+        verify_reference()

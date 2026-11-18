@@ -1,0 +1,104 @@
+"""One entry point for getting candles: ``load_ohlcv``."""
+
+import os
+from pathlib import Path
+
+import pandas as pd
+
+from .binance import read_kline_files
+from .reference import DEFAULT_VERSION, reference_dir, split_bounds
+from .resample import resample
+from .schema import timeframe_delta
+from .validate import validate_ohlcv
+
+
+def data_dir() -> Path:
+    """Root of the data folder: ``$BAAT_DATA_DIR`` or ``<repo>/data``."""
+    env = os.environ.get("BAAT_DATA_DIR")
+    if env:
+        return Path(env)
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "pyproject.toml").exists():
+            return parent / "data"
+    return Path.cwd() / "data"
+
+
+def _utc(ts) -> pd.Timestamp:
+    ts = pd.Timestamp(ts)
+    return ts.tz_localize("UTC") if ts.tz is None else ts.tz_convert("UTC")
+
+
+def _slice(df: pd.DataFrame, start, end) -> pd.DataFrame:
+    if start is not None:
+        df = df[df.index >= _utc(start)]
+    if end is not None:
+        df = df[df.index < _utc(end)]
+    return df
+
+
+def _load_reference(symbol: str, timeframe: str, version: str) -> pd.DataFrame:
+    folder = reference_dir(version)
+    path = folder / f"{symbol}-{timeframe}.parquet"
+    if path.exists():
+        return pd.read_parquet(path)
+    base = folder / f"{symbol}-1m.parquet"
+    if not base.exists():
+        raise FileNotFoundError(f"No reference data for {symbol} in {folder}")
+    return resample(pd.read_parquet(base), timeframe)
+
+
+def _load_cache(symbol: str, timeframe: str) -> pd.DataFrame:
+    from .download import raw_dir
+
+    root = data_dir()
+    zips = sorted(raw_dir(symbol, "1m", root).glob(f"{symbol}-1m-*.zip"))
+    if not zips:
+        raise FileNotFoundError(
+            f"No downloaded files for {symbol}; run scripts/download_binance.py first"
+        )
+    cache = root / "cache" / f"{symbol}-1m.parquet"
+    newest_raw = max(z.stat().st_mtime for z in zips)
+    if cache.exists() and cache.stat().st_mtime >= newest_raw:
+        df = pd.read_parquet(cache)
+    else:
+        df = read_kline_files(zips)
+        validate_ohlcv(df, "1m", allow_gaps=True)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        df.to_parquet(cache, compression="zstd")
+    return df if timeframe == "1m" else resample(df, timeframe)
+
+
+def load_ohlcv(
+    symbol: str = "BTCUSDT",
+    timeframe: str = "1h",
+    source: str = "reference",
+    version: str = DEFAULT_VERSION,
+    split: str | None = None,
+    start=None,
+    end=None,
+) -> pd.DataFrame:
+    """Load canonical candles.
+
+    Parameters
+    ----------
+    source : ``"reference"`` (default) reads the frozen dataset committed in
+        the repo; ``"cache"`` reads whatever has been downloaded to
+        ``data/raw`` (cached as parquet under ``data/cache``).
+    split : ``"train"`` or ``"holdout"`` (reference only) restricts to the
+        ranges defined in the manifest. Use the holdout sparingly.
+    start, end : optional bounds (``end`` exclusive); naive values are UTC.
+    """
+    timeframe_delta(timeframe)  # validates the name
+    if source == "reference":
+        df = _load_reference(symbol, timeframe, version)
+        if split is not None:
+            lo, hi = split_bounds(split, version)
+            df = _slice(df, lo, hi)
+    elif source == "cache":
+        if split is not None:
+            raise ValueError("split only applies to source='reference'")
+        df = _load_cache(symbol, timeframe)
+    else:
+        raise ValueError(f"Unknown source {source!r}; use 'reference' or 'cache'")
+    return _slice(df, start, end)
