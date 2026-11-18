@@ -129,11 +129,54 @@ backtest:
 
 ## Roadmap
 
-1. ~~Data layer and frozen reference set~~
-2. ~~S/R in a package, behaviour pinned by tests~~
-3. Look-ahead-free levels (computed as of each candle)
-4. Measure the edge: what happens after price touches a level, compared
-   with random price points
-5. Signals and a backtester with fees and slippage
-6. Paper trading on the Binance testnet
-7. Live trading with small size and hard risk limits
+Done: data layer, frozen reference set, S/R moved into the package with its
+behaviour pinned by tests. See [CHANGELOG.md](CHANGELOG.md) for details.
+
+**3. Look-ahead-free levels**
+- A pivot counts only once confirmed (`pivot_order` candles after it).
+- `levels_as_of(t)`: levels built only from pivots confirmed before `t`,
+  over a recent lookback window, with ATR measured up to `t`.
+- Done when: a test proves that adding future candles never changes the
+  levels at `t`. The current version is kept for charting and comparison.
+- Also: a clear message when the downloader is refused.
+
+**4. Scoring fixes** (each one switchable, compared with the current version)
+- Swing size in ATR units instead of a window-dependent rank.
+- A maximum cluster width.
+- Count equal neighbouring highs/lows once.
+- Weight recent touches more.
+- Count breaks through a level.
+- Track support turning into resistance and vice versa.
+
+**5. Edge study** (on `train` only)
+- Log every time price touches a level and what happens next: bounce by
+  X ATR, break by Y ATR, or neither, within N candles.
+- Compare with the same measurement at random price points.
+- Done when: we know whether levels (and which scoring) beat random. If they
+  don't, revisit before building strategies on them.
+
+**6. Backtester and a first strategy**
+- An event-driven simulator: fees (~0.1% per side on spot), slippage,
+  position size from stop distance.
+- First rule: trade at a level, stop beyond it, target the next level.
+- Tune with walk-forward testing inside `train`.
+
+**7. Filters**, each added only if it measurably improves step 6:
+- trend: EMA slope or ADX;
+- volatility regime;
+- RSI divergence;
+- taker buy/sell flow;
+- volume-profile levels;
+- previous day/week highs and lows.
+
+**8. Holdout check**
+- Run the final candidate once on `holdout`. If it fails, go back; don't
+  tune on the holdout.
+
+**9. Paper trading**
+- First pick an exchange that's legitimately reachable from your location:
+  Binance refuses this network, which likely includes its testnet.
+- Then run the strategy live on paper for weeks before using any money.
+
+**10. Live trading** with small size and hard limits: maximum loss per day,
+a kill switch, and alerts.
