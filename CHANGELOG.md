@@ -120,7 +120,7 @@ S/R output is identical to the old `v2_pdta.py`.
 
 ### Known issues carried forward
 - S/R levels use future candles (look-ahead), so they aren't safe for
-  backtesting yet. *(Fixed in the next entry.)*
+  backtesting yet. *(Fixed: see "Look-ahead-free S/R levels" above.)*
 - Pivot ranking depends on the length of the window.
 - Clusters can drift wider than intended.
 - Equal neighbouring highs/lows both count as pivots.
