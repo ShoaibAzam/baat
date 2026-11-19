@@ -88,3 +88,13 @@ def test_hold_carries_values_forward():
     f = Feature(lambda c: pd.Series([np.nan, 5.0, np.nan, np.nan, np.nan, np.nan], index=idx), "x").hold(2)
     out = f.evaluate(FeatureCache(df))
     assert list(out.iloc[1:5].fillna(-1)) == [5.0, 5.0, 5.0, -1]
+
+
+def test_or_else_fills_gaps():
+    from baat.signals.core import Feature
+    idx = pd.date_range("2025-01-01", periods=4, freq="15min", tz="UTC")
+    df = pd.DataFrame({"close": [1.0] * 4}, index=idx)
+    a = Feature(lambda c: pd.Series([1.0, np.nan, np.nan, 4.0], index=idx), "a")
+    b = Feature(lambda c: pd.Series([9.0, 2.0, np.nan, 9.0], index=idx), "b")
+    out = a.or_else(b).evaluate(FeatureCache(df))
+    assert list(out.fillna(-1)) == [1.0, 2.0, -1.0, 4.0]

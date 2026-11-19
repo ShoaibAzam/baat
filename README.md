@@ -66,6 +66,28 @@ load_ohlcv("BTCUSDT", "4h", split="holdout")    # final checks only
 load_ohlcv("BTCUSDT", "5m")                     # any other timeframe is resampled from 1m
 ```
 
+### Adding more data (manual downloads)
+
+1. **Download** Binance spot monthly **1m** klines (other timeframes are built
+   from 1m), e.g. `BTCUSDT-1m-2024-01.zip`.
+2. **Put them in** `data/raw/binance/spot/klines/<SYMBOL>/1m/`. Either the
+   zips or the extracted CSVs work, in any subfolder; checksum files are
+   optional.
+3. **Quick use:** `load_ohlcv("BTCUSDT", "4h", source="cache")`.
+4. **For research, freeze them as a new reference set:**
+
+   ```bash
+   python scripts/build_reference.py data/raw/binance/spot/klines/BTCUSDT/1m/* --symbol BTCUSDT --version v2 --holdout-start 2025-01-01 --local-only
+   ```
+
+   - `--local-only` keeps the large parquet files out of git (GitHub refuses
+     files over 100 MB) and commits only `MANIFEST.json`, whose checksums
+     still pin the exact data.
+   - `--timeframes` chooses what to store; anything else is resampled on
+     load.
+   - `--allow-gaps` accepts exchange outages.
+5. **Switch every script to it:** set `BAAT_REFERENCE_VERSION=v2`.
+
 ### More data (downloaded once, not committed)
 
 ```bash
@@ -217,6 +239,7 @@ Families and the patterns they find:
 | `cup_handle` | cup and handle, inverted cup and handle |
 | `flag` | bull/bear flag, bull/bear pennant |
 | `converging` | ascending/descending/symmetrical triangle, rising/falling wedge |
+| `rectangle` | trading range (fake-outs allowed; optional failed-break mode) |
 
 Every detection records its trigger candle, direction, invalidation level
 (stop) and measured-move target.
@@ -308,6 +331,49 @@ python scripts/backtest.py --file strategies/example_sr_obv_rsi.py # your own fi
 
 For your own file, copy `strategies/example_sr_obv_rsi.py`, change the
 rules, and run it with `--file`.
+
+## Multi-timeframe and confluence
+
+Any indicator, price or pattern can come from a higher timeframe with
+`tf=`. A higher-timeframe value only appears once its candle has closed,
+and holds until the next one closes:
+
+```python
+from baat.signals import ind, price, pattern_signal, at_least, score
+
+daily_up = price("close", tf="1d") > ind("ema", length=50, tf="1d")
+flag_4h = pattern_signal("flag", side="long", tf="4h").within(24)   # active for 24 base candles
+entry_15m = close > high.rolling_max(8).shift(1)
+
+long_entry = flag_4h & entry_15m & at_least(2, daily_up, ind("rsi", tf="1h") > 50, ind("taker_buy_ratio") > 0.5)
+```
+
+Confluence building blocks:
+- `score(a, b, (c, 2))` counts (or weights) agreeing conditions;
+  `at_least(k, ...)` is true when k agree.
+- `strategy.with_filters(long=..., short=...)` adds confirmation to any
+  strategy.
+
+Ways to use it:
+
+| | Command |
+|---|---|
+| Ready-made strategy | `python scripts/backtest.py --strategy mtf_confluence --param setup_family=flag --tf 15m` |
+| Filter any strategy | `python scripts/backtest.py --strategy sr_bounce --tf 15m --filter strategies/filters/mtf_trend_momentum.py` |
+| Your own file | `python scripts/backtest.py --file strategies/example_mtf_confluence.py --tf 15m` |
+| Review the trades | `python scripts/trade_gallery.py --file strategies/example_mtf_confluence.py --tf 15m --pattern flag,rectangle` |
+
+`mtf_confluence` requires:
+- a pattern breakout on `setup_tf`;
+- a breakout of the last few candles on the strategy's own timeframe;
+- at least `min_confirm` of: trend on `trend_tf`, RSI on `momentum_tf`,
+  taker flow.
+
+Stops and targets come from the higher-timeframe pattern.
+
+The trade gallery shows each trade's higher-timeframe context (the latest
+pattern known before the entry) next to the entry chart, with Good / Bad /
+Unsure labels.
 
 ## Backtesting (simulator)
 
@@ -457,7 +523,8 @@ more reliably than it can confirm them.
   gallery and a `pattern_breakout` strategy. 1m double tops/bottoms are more
   accurate than random but untradeable at that scale after costs.
 - Current priority (owner): create strategies and review them visually now;
-  validate when more data is available.
+  validate when more data is available. Multi-timeframe confluence is in
+  place to keep trade counts low and selective.
 - S/R scoring fixes, only where the edge study shows a gain.
 - Waiting on data access: funding, open interest and long/short ratio
   filters; historical funding costs; more history and more assets.

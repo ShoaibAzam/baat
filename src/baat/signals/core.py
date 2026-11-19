@@ -169,6 +169,11 @@ class Feature:
         """Lowest value over the last ``n`` candles (including this one)."""
         return Feature(lambda c: self.evaluate(c).rolling(n).min(), f"min({self.label}, {n})")
 
+    def or_else(self, other) -> "Feature":
+        """This value where known, otherwise ``other``'s (e.g. one pattern's stop, else another's)."""
+        b = _wrap(other)
+        return Feature(lambda c: self.evaluate(c).fillna(b.evaluate(c)), f"{self.label} or {b.label}")
+
     def hold(self, n: int) -> "Feature":
         """Carry the last known value forward for up to ``n`` candles (e.g. a pattern's stop level)."""
         return Feature(lambda c: self.evaluate(c).ffill(limit=n), f"{self.label} held {n}")

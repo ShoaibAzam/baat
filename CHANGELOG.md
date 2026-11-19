@@ -11,14 +11,70 @@ Tags used below:
 
 ## Next up
 
-The owner's priority is building strategies now and validating them once more
-data is available. Data stays at the current 10 months of BTCUSDT for now.
-
-1. Owner reviews the pattern galleries and saves labels in `experiments/labels/`
-2. Tune detector settings against those labels (share of detections a person agrees with)
-3. More pattern strategies/variants as needed (e.g. retest entries, pattern + trend filter)
-4. Validation once more data is available: experiment runner on train, then holdout
+1. Owner downloads more 1m data (BTCUSDT 2020+, plus other liquid pairs) and
+   builds a v2 reference set (see README, "Adding more data")
+2. Owner reviews the pattern and trade galleries and saves labels in `experiments/labels/`
+3. Tune detectors against the labels; add a loader for futures funding / open-interest data once downloaded
+4. Validate the strategies on v2 with the experiment runner, then one holdout check
 5. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-19: Multi-timeframe confluence, data-integration fixes, rectangles, trade gallery
+
+The owner wants fewer, more selective trades, taken only when several
+indicators and timeframes agree, as part of the same plug-and-play system.
+They also asked whether manual data downloads would integrate.
+
+### Added
+- **Multi-timeframe features:** `tf=` on `ind()`, `price()`,
+  `pattern_signal()`, `pattern_level()` and the S/R event conditions.
+  - Higher timeframes are resampled from the strategy's candles (complete
+    candles only).
+  - Each value appears on the last base candle inside its higher candle
+    and holds until the next one closes.
+  - `tf` equal to the strategy's own timeframe is a no-op.
+  - Tests check the alignment by hand and look-ahead for every kind of
+    feature.
+- **Confluence:** `score()` and `at_least()`; `RuleStrategy.with_filters()`;
+  `backtest.py --filter FILE` for any rule-based strategy; an example
+  filter, `strategies/filters/mtf_trend_momentum.py`.
+- **`Feature.hold(n)` and `Feature.or_else(other)`:** carry a level forward,
+  or fall back to another level.
+- **`mtf_confluence` library strategy:** a higher-timeframe pattern setup,
+  a lower-timeframe entry breakout, and at least N of trend / RSI / taker
+  flow. Stops and targets come from the higher-timeframe pattern. Plus
+  `strategies/example_mtf_confluence.py`, the same idea built by hand
+  (flags or rectangles on 4h, entry on 15m).
+- **Rectangle pattern** (`family="rectangle"`):
+  - a flat trading range, allowing one fake-out swing;
+  - `failed_break_bars` keeps the range alive after a failed break and
+    reports the later break.
+  - On the owner's July-August 2025 example, loose settings on 4h catch the
+    Aug 13 upside break as "rectangle (after failed break)", but also emit
+    noisy signals (Aug 6, Aug 18 down).
+- **Flags must last at least a third of the pole's duration,** so a brief
+  pause right after the pole isn't taken as a flag (`min_flag_frac`).
+- **`scripts/trade_gallery.py`:** per-trade cards with higher-timeframe
+  context (the latest pattern known before the entry) next to the entry
+  chart, with Good / Bad / Unsure labels.
+- **Data integration for manual downloads:**
+  - the cache loader reads 1m monthly `.zip` or `.csv` files in any
+    subfolder;
+  - `BAAT_REFERENCE_VERSION` switches every script to another reference set;
+  - a missing timeframe is resampled from the coarsest stored one that
+    divides it;
+  - `build_reference.py` gains `--timeframes`, `--local-only` and
+    `--allow-gaps`, and warns about files too big for GitHub.
+- **Fix:** pattern `signal_time` keeps its UTC timezone.
+- 249 tests in total.
+
+### Effect on trade counts (train split, 15m)
+- `pattern_breakout` alone: 25-108 trades depending on the family.
+  `mtf_confluence` on the same families: 1-7.
+- `sr_bounce` on 15m: 428 trades. With the `mtf_trend_momentum` filter: 199.
+- With 8 months of data these counts are far too small to validate anything.
+  The point is selectivity, ready for more data.
 
 ---
 

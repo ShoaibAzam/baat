@@ -33,6 +33,13 @@ flag_dn = pattern_signal("flag", side="short", tf="4h").within(HOLD)
 rect_up = pattern_signal("rectangle", side="long", tf="4h").within(HOLD)
 rect_dn = pattern_signal("rectangle", side="short", tf="4h").within(HOLD)
 
+# stop/target: the flag's levels, or the rectangle's if it was a rectangle setup
+def level(which):
+    flag = pattern_level("flag", which, tf="4h")
+    rect = pattern_level("rectangle", which, tf="4h")
+    return flag.or_else(rect).hold(HOLD)
+
+
 # 15m entry trigger
 breakout_up = close > high.rolling_max(8).shift(1)
 breakout_dn = close < low.rolling_min(8).shift(1)
@@ -40,10 +47,10 @@ breakout_dn = close < low.rolling_min(8).shift(1)
 strategy = RuleStrategy(
     long_entry=(flag_up | rect_up) & breakout_up & at_least(2, daily_up, rsi_1h > 50, flow > 0.5),
     short_entry=(flag_dn | rect_dn) & breakout_dn & at_least(2, ~daily_up, rsi_1h < 50, flow < 0.5),
-    long_stop_level=pattern_level("flag", "long_stop", tf="4h").hold(HOLD),
-    short_stop_level=pattern_level("flag", "short_stop", tf="4h").hold(HOLD),
-    long_target_level=pattern_level("flag", "long_target", tf="4h").hold(HOLD),
-    short_target_level=pattern_level("flag", "short_target", tf="4h").hold(HOLD),
+    long_stop_level=level("long_stop"),
+    short_stop_level=level("short_stop"),
+    long_target_level=level("long_target"),
+    short_target_level=level("short_target"),
     name="example_mtf_confluence",
     default_risk=Risk(stop=LevelStop(0.1), target=LevelTarget(0.0), min_reward_r=1.0),
 )

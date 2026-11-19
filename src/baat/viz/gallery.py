@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 PLOTLY_CDN = "https://cdn.plot.ly/plotly-2.35.2.min.js"
 
 
-def build_gallery(title: str, sections: dict, intro: str = "") -> str:
-    """``sections``: {heading: [(card_id, plotly_figure, caption_html), ...]}."""
+def build_gallery(title: str, sections: dict, intro: str = "", card_width: int = 420) -> str:
+    """``sections``: {heading: [(card_id, plotly_figure, caption_html), ...]}; ``card_width`` in px."""
     nav, body = [], []
     total = sum(len(v) for v in sections.values())
     for s_i, (heading, cards) in enumerate(sections.items()):
@@ -43,7 +43,7 @@ body {{ background:var(--bg); color:var(--text); font-family:system-ui,-apple-sy
 header {{ position:sticky; top:0; background:var(--bg); padding:12px 0; z-index:5; border-bottom:1px solid #2a2f36; }}
 h1 {{ font-size:20px; margin:4px 0; }} h2 {{ font-size:17px; margin:28px 0 10px; }}
 .muted {{ color:var(--muted); font-weight:normal; }} nav a {{ color:#4dd0e1; margin-right:14px; font-size:14px; text-decoration:none; }}
-.grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); gap:14px; }}
+.grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min({card_width}px,100%),1fr)); gap:14px; }}
 .card {{ background:var(--card); border-radius:8px; padding:8px; border:2px solid transparent; }}
 .card[data-label=good] {{ border-color:var(--good); }} .card[data-label=bad] {{ border-color:var(--bad); }} .card[data-label=unsure] {{ border-color:var(--unsure); }}
 .cid {{ font-size:12px; color:var(--muted); }} .cap {{ font-size:13px; line-height:1.4; margin:4px 2px; }}
