@@ -6,16 +6,18 @@ from ..indicators import get
 from .core import Condition, Feature
 
 
-def ind(name: str, column: str | None = None, **params) -> Feature:
+def ind(name: str, column: str | None = None, tf: str | None = None, **params) -> Feature:
     """A registered indicator as a feature.
 
     ``column`` picks one output of multi-column indicators (e.g.
     ``ind("macd", column="macd_signal")``); by default the first column.
+    ``tf`` computes it on a higher timeframe (e.g. ``tf="4h"``) and aligns it
+    to the strategy's candles using closed higher candles only.
     """
     get(name)  # fail early on unknown names
 
     def fn(cache):
-        out = cache.indicator(name, **params)
+        out = cache.indicator(name, tf=tf, **params)
         if column is None:
             return out.iloc[:, 0]
         if column not in out.columns:
@@ -23,13 +25,13 @@ def ind(name: str, column: str | None = None, **params) -> Feature:
         return out[column]
 
     args = ", ".join(f"{k}={v}" for k, v in params.items())
-    label = f"{name}({args})" + (f".{column}" if column else "")
+    label = f"{name}({args})" + (f".{column}" if column else "") + (f"@{tf}" if tf else "")
     return Feature(fn, label)
 
 
-def price(field: str = "close") -> Feature:
-    """A raw candle column: open, high, low, close, volume, ..."""
-    return Feature(lambda c: c.df[field], field)
+def price(field: str = "close", tf: str | None = None) -> Feature:
+    """A raw candle column: open, high, low, close, volume, ...; ``tf`` for a higher timeframe's."""
+    return Feature(lambda c: c.column(field, tf), field + (f"@{tf}" if tf else ""))
 
 
 close, open_, high, low, volume = (price(f) for f in ("close", "open", "high", "low", "volume"))
@@ -37,11 +39,11 @@ close, open_, high, low, volume = (price(f) for f in ("close", "open", "high", "
 
 # --- S/R events -------------------------------------------------------------------
 
-def _sr_event(column: str, label: str, **params) -> Condition:
+def _sr_event(column: str, label: str, tf: str | None = None, **params) -> Condition:
     def fn(cache):
-        return cache.indicator("sr_events", **params)[column].astype(bool)
+        return cache.indicator("sr_events", tf=tf, **params)[column].fillna(0).astype(bool)
     args = ", ".join(f"{k}={v}" for k, v in params.items())
-    return Condition(fn, f"{label}({args})")
+    return Condition(fn, f"{label}({args})" + (f"@{tf}" if tf else ""))
 
 
 def touched_support(**params) -> Condition:
@@ -119,15 +121,20 @@ def compression(kind: str, **params) -> Condition:
 
 # --- chart patterns ------------------------------------------------------------------
 
-def pattern_signal(family: str, side: str = "long", k_atr: float = 3.0, only: str = "") -> Condition:
+def pattern_signal(family: str, side: str = "long", k_atr: float = 3.0, only: str = "",
+                   tf: str | None = None) -> Condition:
     """True on the candle a chart pattern of ``family`` breaks out in ``side``'s direction.
 
     Families: double, head_shoulders, spring, cup_handle, flag, converging.
+    With ``tf`` (e.g. "4h") the pattern is found on that timeframe; the signal
+    then stays true on the strategy's candles until the next higher candle
+    closes (combine with ``.within(n)`` to keep it longer).
     """
     col = f"{side}_signal"
-    return ind("pattern_signals", column=col, family=family, k_atr=k_atr, only=only) > 0.5
+    return ind("pattern_signals", column=col, tf=tf, family=family, k_atr=k_atr, only=only) > 0.5
 
 
-def pattern_level(family: str, which: str, k_atr: float = 3.0, only: str = "") -> Feature:
+def pattern_level(family: str, which: str, k_atr: float = 3.0, only: str = "",
+                  tf: str | None = None) -> Feature:
     """The pattern's stop or target level on its trigger candle: which = long_stop, long_target, ..."""
-    return ind("pattern_signals", column=which, family=family, k_atr=k_atr, only=only)
+    return ind("pattern_signals", column=which, tf=tf, family=family, k_atr=k_atr, only=only)

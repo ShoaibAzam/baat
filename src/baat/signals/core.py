@@ -11,6 +11,11 @@ each indicator is computed once per run however many rules use it.
 
 Every value at row ``t`` only uses candles up to ``t``; signals execute at
 the next candle's open.
+
+Multi-timeframe: any indicator or price can be taken from a higher
+timeframe with ``tf=``, e.g. ``ind("ema", length=50, tf="1d")`` on 15m
+candles. A higher-timeframe value only appears once its candle has closed
+and holds until the next one closes.
 """
 
 from dataclasses import dataclass, field
@@ -24,17 +29,67 @@ from ..backtest.strategy import SIGNAL_COLUMNS
 from ..indicators import compute
 
 
+def _step(index: pd.DatetimeIndex) -> pd.Timedelta:
+    diffs = index.to_series().diff().dropna()
+    return diffs.mode().iloc[0] if len(diffs) else pd.Timedelta(0)
+
+
+def align_higher(values: pd.DataFrame | pd.Series, higher_step: pd.Timedelta,
+                 base_index: pd.DatetimeIndex, base_step: pd.Timedelta):
+    """Put higher-timeframe values on the base candles, using closed candles only.
+
+    A higher candle opening at T covers [T, T + higher_step). Its value
+    becomes known when the last base candle inside it closes, i.e. on the
+    base row labelled T + higher_step - base_step, and holds until the next
+    higher candle completes.
+    """
+    known_at = values.index + higher_step - base_step
+    return values.set_axis(known_at).reindex(base_index, method="ffill")
+
+
 class FeatureCache:
-    """Computes each (indicator, parameters) once per data frame."""
+    """Computes each (indicator, parameters, timeframe) once per data frame."""
 
     def __init__(self, df: pd.DataFrame):
         self.df = df
         self._store: dict = {}
+        self._higher: dict = {}
+        self.base_step = _step(df.index)
 
-    def indicator(self, name: str, **params) -> pd.DataFrame:
-        key = (name, tuple(sorted(params.items())))
+    def higher(self, tf: str) -> pd.DataFrame:
+        """``df`` resampled to timeframe ``tf`` (complete candles only)."""
+        from ..data import resample, timeframe_delta
+
+        if tf not in self._higher:
+            step = timeframe_delta(tf)
+            if step <= self.base_step or step % self.base_step != pd.Timedelta(0):
+                raise ValueError(f"tf={tf} must be a higher timeframe that the base candles divide into")
+            self._higher[tf] = resample(self.df, tf)
+        return self._higher[tf]
+
+    def indicator(self, name: str, tf: str | None = None, **params) -> pd.DataFrame:
+        """A registered indicator on the base candles, or on timeframe ``tf`` aligned to them."""
+        key = (name, tf, tuple(sorted(params.items())))
         if key not in self._store:
-            self._store[key] = compute(self.df, name, **params)
+            if tf is None:
+                self._store[key] = compute(self.df, name, **params)
+            else:
+                from ..data import timeframe_delta
+
+                values = compute(self.higher(tf), name, **params)
+                self._store[key] = align_higher(values, timeframe_delta(tf), self.df.index, self.base_step)
+        return self._store[key]
+
+    def column(self, field: str, tf: str | None = None) -> pd.Series:
+        """A raw candle column on the base candles, or on ``tf`` aligned to them."""
+        if tf is None:
+            return self.df[field]
+        key = ("__column__", field, tf)
+        if key not in self._store:
+            from ..data import timeframe_delta
+
+            self._store[key] = align_higher(self.higher(tf)[field], timeframe_delta(tf), self.df.index,
+                                            self.base_step)
         return self._store[key]
 
 
