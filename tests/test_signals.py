@@ -137,3 +137,24 @@ def test_trend_strategies_carry_vol_target_risk():
     for name in ("donchian_breakout", "ema_trend"):
         r = LIBRARY[name]().default_risk
         assert r.sizing == "vol_target" and r.target_rule is None
+
+
+def test_score_and_at_least(df):
+    from baat.signals import at_least, score
+    a, b, c = close.rising(1), close.rising(3), ind("rsi") > 50
+    cache = FeatureCache(df)
+    sc = score(a, (b, 2), c).evaluate(cache)
+    exp = a.evaluate(cache).astype(float) + 2 * b.evaluate(cache).astype(float) + c.evaluate(cache).astype(float)
+    pd.testing.assert_series_equal(sc, exp, check_names=False)
+    assert at_least(3, a, (b, 2), c).evaluate(cache).equals(exp >= 3)
+    assert "at least 2 of" in at_least(2, a, b, c).label
+
+
+def test_with_filters_only_narrows_entries(df):
+    base = LIBRARY["rules_ema_cross"](fast=5, slow=20)
+    filt = base.with_filters(long=ind("rsi") > 60, short=ind("rsi") < 40, name="x")
+    a, b = base.signals(df), filt.signals(df)
+    assert (b["long_entry"] <= a["long_entry"]).all() and (b["short_entry"] <= a["short_entry"]).all()
+    assert b["long_entry"].sum() < a["long_entry"].sum()
+    assert b["long_exit"].equals(a["long_exit"])        # exits unchanged
+    assert base.name == "rules_ema_cross_5_20"          # original untouched

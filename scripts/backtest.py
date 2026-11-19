@@ -9,11 +9,17 @@ Strategies come from three places:
   --file PATH       your own file defining `strategy = RuleStrategy(...)`
                     (see strategies/example_sr_obv_rsi.py)
 
+Confluence filters can be added to ANY rule-based strategy:
+  --filter PATH     a file defining `long_filter` and/or `short_filter`
+                    conditions; entries then also require them
+                    (see strategies/filters/mtf_trend_momentum.py)
+
 Examples:
     python scripts/backtest.py                                    # EMA 9/21 cross, 1h, train
     python scripts/backtest.py --strategy sr_bounce_obv --param obv_bars=20
     python scripts/backtest.py --file strategies/example_sr_obv_rsi.py --show
     python scripts/backtest.py --list
+    python scripts/backtest.py --strategy sr_bounce --tf 15m --filter strategies/filters/mtf_trend_momentum.py
     python scripts/backtest.py --param fast=20 --param slow=50 --tf 4h
     python scripts/backtest.py --direction long --profile binance_spot
     python scripts/backtest.py --risk 0.005 --stop-atr 2 --target-atr none --show
@@ -65,6 +71,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--strategy", default="ema_cross", choices=sorted(ALL_STRATEGIES))
     p.add_argument("--file", type=Path, help="python file defining `strategy`")
+    p.add_argument("--filter", type=Path, help="python file defining long_filter / short_filter conditions")
     p.add_argument("--list", action="store_true", help="list available strategies and exit")
     p.add_argument("--param", action="append", metavar="NAME=VALUE", help="strategy parameter, repeatable")
     p.add_argument("--symbol", default="BTCUSDT")
@@ -109,6 +116,12 @@ def main() -> None:
         strategy = ns["strategy"]
     else:
         strategy = ALL_STRATEGIES[args.strategy](**parse_params(args.param))
+    if args.filter:
+        if not hasattr(strategy, "with_filters"):
+            raise SystemExit("--filter works with rule-based strategies (library or --file ones)")
+        fns = runpy.run_path(str(args.filter))
+        strategy = strategy.with_filters(long=fns.get("long_filter"), short=fns.get("short_filter"),
+                                         name=f"{strategy.name}+{args.filter.stem}")
     risk = getattr(strategy, "default_risk", None) or Risk()
     changes = {k: v for k, v in {
         "risk_per_trade": args.risk, "entry": args.entry, "limit_bars": args.limit_bars,

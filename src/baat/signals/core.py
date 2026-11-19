@@ -223,6 +223,34 @@ class Condition:
 NEVER = Condition(lambda c: pd.Series(False, index=c.df.index), "never")
 
 
+# --- confluence -----------------------------------------------------------------------
+
+def score(*items) -> Feature:
+    """How many conditions are true on each candle (or a weighted sum).
+
+    Items are conditions, or ``(condition, weight)`` pairs:
+    ``score(trend_up, (pattern, 2), obv_rising) >= 3``.
+    """
+    pairs = [(it, 1.0) if isinstance(it, Condition) else (it[0], float(it[1])) for it in items]
+    if not pairs:
+        raise ValueError("score() needs at least one condition")
+
+    def fn(cache):
+        total = pd.Series(0.0, index=cache.df.index)
+        for cond, w in pairs:
+            total = total + w * cond.evaluate(cache).astype(float)
+        return total
+
+    label = ", ".join(cond.label if w == 1 else f"{cond.label} x{w:g}" for cond, w in pairs)
+    return Feature(fn, f"score[{label}]")
+
+
+def at_least(k: float, *items) -> Condition:
+    """True when at least ``k`` of the conditions (or weight) agree: confluence."""
+    sc = score(*items)
+    return Condition(lambda c: sc.evaluate(c) >= k, f"at least {k:g} of {sc.label[5:]}")
+
+
 # --- strategy ------------------------------------------------------------------
 
 PRICE_FIELDS = [
@@ -281,6 +309,23 @@ class RuleStrategy:
             if feat is not None:
                 cols[col] = feat.evaluate(cache)
         return pd.DataFrame(cols, index=df.index)
+
+    def with_filters(self, long: Condition | None = None, short: Condition | None = None,
+                     name: str | None = None) -> "RuleStrategy":
+        """A copy whose entries also require ``long`` / ``short`` (e.g. a confluence check).
+
+        Exits, prices, levels and default risk are unchanged. Use it to add
+        multi-timeframe or multi-indicator confirmation to any strategy.
+        """
+        from dataclasses import replace
+
+        new = replace(self, params=dict(self.params))
+        if long is not None and new.long_entry is not None:
+            new.long_entry = new.long_entry & long
+        if short is not None and new.short_entry is not None:
+            new.short_entry = new.short_entry & short
+        new.name = name or f"{self.name}+filtered"
+        return new
 
     def describe(self) -> str:
         lines = [f"Strategy {self.name}" + (f": {self.notes}" if self.notes else "")]
