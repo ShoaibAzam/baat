@@ -38,14 +38,26 @@ from baat.viz import backtest_chart
 ALL_STRATEGIES = {**STRATEGIES, **LIBRARY}
 
 
+def parse_value(v: str):
+    """'20' -> 20, '0.5' -> 0.5, 'true'/'false' -> bool, anything else stays text."""
+    for cast in (int, float):
+        try:
+            return cast(v)
+        except ValueError:
+            pass
+    if v.lower() in ("true", "false"):
+        return v.lower() == "true"
+    return v
+
+
 def parse_params(items):
+    """NAME=VALUE pairs from --param into keyword arguments."""
     out = {}
     for item in items or []:
+        if "=" not in item:
+            raise SystemExit(f"--param needs NAME=VALUE, got {item!r}")
         k, v = item.split("=", 1)
-        try:
-            out[k] = int(v)
-        except ValueError:
-            out[k] = float(v)
+        out[k.strip()] = parse_value(v.strip())
     return out
 
 
