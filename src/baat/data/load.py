@@ -6,9 +6,9 @@ from pathlib import Path
 import pandas as pd
 
 from .binance import read_kline_files
-from .reference import DEFAULT_VERSION, reference_dir, split_bounds
+from .reference import default_version, reference_dir, split_bounds
 from .resample import resample
-from .schema import timeframe_delta
+from .schema import TIMEFRAMES, timeframe_delta
 from .validate import validate_ohlcv
 
 
@@ -42,20 +42,31 @@ def _load_reference(symbol: str, timeframe: str, version: str) -> pd.DataFrame:
     path = folder / f"{symbol}-{timeframe}.parquet"
     if path.exists():
         return pd.read_parquet(path)
-    base = folder / f"{symbol}-1m.parquet"
-    if not base.exists():
-        raise FileNotFoundError(f"No reference data for {symbol} in {folder}")
-    return resample(pd.read_parquet(base), timeframe)
+    # Not stored: resample from the coarsest stored timeframe that divides it.
+    target = timeframe_delta(timeframe)
+    stored = []
+    for f in folder.glob(f"{symbol}-*.parquet"):
+        tf = f.stem[len(symbol) + 1:]
+        if tf in TIMEFRAMES:
+            d = timeframe_delta(tf)
+            if d <= target and target % d == pd.Timedelta(0):
+                stored.append((d, f))
+    if not stored:
+        raise FileNotFoundError(f"No reference data for {symbol} {timeframe} in {folder}")
+    return resample(pd.read_parquet(max(stored)[1]), timeframe)
 
 
 def _load_cache(symbol: str, timeframe: str) -> pd.DataFrame:
     from .download import raw_dir
 
     root = data_dir()
-    zips = sorted(raw_dir(symbol, "1m", root).glob(f"{symbol}-1m-*.zip"))
+    folder = raw_dir(symbol, "1m", root)
+    # Downloaded or manually placed monthly files, zipped or extracted, in any subfolder.
+    zips = sorted(set(folder.rglob(f"{symbol}-1m-*.zip")) | set(folder.rglob(f"{symbol}-1m-*.csv")))
     if not zips:
         raise FileNotFoundError(
-            f"No downloaded files for {symbol}; run scripts/download_binance.py first"
+            f"No 1m files for {symbol} in {folder}; download them there "
+            "(scripts/download_binance.py or manually, .zip or .csv)"
         )
     cache = root / "cache" / f"{symbol}-1m.parquet"
     newest_raw = max(z.stat().st_mtime for z in zips)
@@ -73,7 +84,7 @@ def load_ohlcv(
     symbol: str = "BTCUSDT",
     timeframe: str = "1h",
     source: str = "reference",
-    version: str = DEFAULT_VERSION,
+    version: str | None = None,
     split: str | None = None,
     start=None,
     end=None,
@@ -90,6 +101,7 @@ def load_ohlcv(
     start, end : optional bounds (``end`` exclusive); naive values are UTC.
     """
     timeframe_delta(timeframe)  # validates the name
+    version = version or default_version()
     if source == "reference":
         df = _load_reference(symbol, timeframe, version)
         if split is not None:

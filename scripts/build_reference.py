@@ -7,6 +7,16 @@ touch a version that already exists: reference data is write-once.
 Example (how v1 was built):
     python scripts/build_reference.py Local_btc_data/*/*.csv \\
         --symbol BTCUSDT --version v1 --holdout-start 2025-10-01
+
+Building a larger set from manual downloads (keep the big files local):
+    python scripts/build_reference.py data/raw/binance/spot/klines/BTCUSDT/1m/* \\
+        --symbol BTCUSDT --version v2 --holdout-start 2025-01-01 --local-only
+Then use it everywhere with:  BAAT_REFERENCE_VERSION=v2
+
+--local-only keeps the parquet files out of git (a .gitignore is written in
+the folder) and commits only MANIFEST.json, whose checksums still pin the
+exact data. Files a missing timeframe needs are resampled from the finest
+stored one.
 """
 
 import argparse
@@ -20,6 +30,7 @@ from baat.data.download import sha256_of
 from baat.data.reference import MANIFEST, reference_dir
 
 TIMEFRAMES = ["1m", "15m", "1h", "4h", "1d"]
+GITHUB_LIMIT_MB = 95   # GitHub rejects files over 100 MB
 
 
 def iso(ts: pd.Timestamp) -> str:
@@ -32,6 +43,12 @@ def main() -> None:
     p.add_argument("--symbol", required=True)
     p.add_argument("--version", required=True)
     p.add_argument("--holdout-start", required=True, help="YYYY-MM-DD; data from here on is holdout")
+    p.add_argument("--timeframes", default=",".join(TIMEFRAMES),
+                   help="comma-separated timeframes to store (others are resampled on load)")
+    p.add_argument("--local-only", action="store_true",
+                   help="keep parquet files out of git; commit only the manifest")
+    p.add_argument("--allow-gaps", action="store_true",
+                   help="accept missing candles (e.g. exchange outages) instead of failing")
     args = p.parse_args()
 
     out = reference_dir(args.version)
@@ -39,7 +56,7 @@ def main() -> None:
         raise SystemExit(f"{out} already exists. Reference versions are write-once; pick a new version.")
 
     m1 = read_kline_files(sorted(args.files))
-    validate_ohlcv(m1, "1m")
+    validate_ohlcv(m1, "1m", allow_gaps=args.allow_gaps)
     start = m1.index.min()
     end = m1.index.max() + pd.Timedelta("1min")
     holdout = pd.Timestamp(args.holdout_start, tz="UTC")
@@ -48,9 +65,11 @@ def main() -> None:
 
     out.mkdir(parents=True)
     files = {}
-    for tf in TIMEFRAMES:
+    if args.local_only:
+        (out / ".gitignore").write_text("*.parquet\n")
+    for tf in [t.strip() for t in args.timeframes.split(",") if t.strip()]:
         df = m1 if tf == "1m" else resample(m1, tf)
-        validate_ohlcv(df, tf)
+        validate_ohlcv(df, tf, allow_gaps=args.allow_gaps)
         name = f"{args.symbol}-{tf}.parquet"
         path = out / name
         df.to_parquet(path, compression="zstd")
@@ -64,6 +83,9 @@ def main() -> None:
             "sha256": sha256_of(path),
         }
         print(f"  {name}: {len(df):,} rows, {path.stat().st_size / 1e6:.2f} MB")
+        if path.stat().st_size / 1e6 > GITHUB_LIMIT_MB and not args.local_only:
+            print(f"  WARNING: {name} is too large for GitHub; rebuild with --local-only "
+                  "or leave this timeframe out of --timeframes")
 
     manifest = {
         "version": args.version,
@@ -76,6 +98,7 @@ def main() -> None:
             "holdout": {"start": iso(holdout), "end": iso(end)},
         },
         "notes": "Write-once. Tune on 'train'; touch 'holdout' only to evaluate a near-final strategy.",
+        "local_only": bool(args.local_only),
         "files": files,
     }
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n")

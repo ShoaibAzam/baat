@@ -188,7 +188,7 @@ def _finish(df, rows):
         r.setdefault("curve", None)
         r.setdefault("lines", [])
     out = pd.DataFrame(rows, columns=[c for c in PATTERN_COLUMNS if c != "signal_time"])
-    out.insert(2, "signal_time", df.index[out["signal_pos"].astype(int)] if len(out) else pd.DatetimeIndex([]))
+    out.insert(2, "signal_time", df.index[out["signal_pos"].astype(int)] if len(out) else df.index[:0])
     out = out.drop_duplicates(subset=["pattern", "signal_pos"])
     return out.sort_values("signal_pos", kind="stable").reset_index(drop=True)
 

@@ -209,3 +209,44 @@ def test_explain_404():
     resp.request = requests.Request("GET", "https://data.binance.vision/x.zip").prepare()
     exc = requests.exceptions.HTTPError("404", response=resp, request=resp.request)
     assert "not found" in explain_download_error(exc)
+
+
+# --- manual downloads and reference versions ----------------------------------------
+
+def _month_csv(path, start, n):
+    """A Binance-style monthly 1m CSV (microsecond timestamps, no header)."""
+    m = make_candles(n=n, start=start)
+    us = (m.index.as_unit("us").asi8).astype("int64")
+    rows = [f"{t},{r.open},{r.high},{r.low},{r.close},{r.volume},{t + 59_999_999},{r.quote_volume},"
+            f"{r.trades},{r.taker_buy_base},{r.taker_buy_quote},0" for t, r in zip(us, m.itertuples())]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(rows) + "\n")
+    return m
+
+
+def test_cache_reads_manual_csv_and_zip_in_subfolders(tmp_path, monkeypatch):
+    monkeypatch.setenv("BAAT_DATA_DIR", str(tmp_path))
+    raw = tmp_path / "raw" / "binance" / "spot" / "klines" / "TESTUSDT" / "1m"
+    a = _month_csv(raw / "2025-03" / "TESTUSDT-1m-2025-03.csv", "2025-03-01", 120)
+    b_csv = raw / "tmp" / "TESTUSDT-1m-2025-04.csv"
+    b = _month_csv(b_csv, "2025-03-01 02:00", 120)
+    with zipfile.ZipFile(raw / "TESTUSDT-1m-2025-04.zip", "w") as z:
+        z.write(b_csv, b_csv.name)
+    b_csv.unlink()
+    df = load_ohlcv("TESTUSDT", "1m", source="cache")
+    assert len(df) == 240 and df.index[0] == a.index[0] and df.index[-1] == b.index[-1]
+    h = load_ohlcv("TESTUSDT", "1h", source="cache")
+    assert len(h) == 4
+
+
+def test_reference_version_env_and_resample_from_coarsest(fake_reference, monkeypatch):
+    v2 = fake_reference.parent / "v2"
+    v2.mkdir()
+    m = load_ohlcv("TESTUSDT", "1m")
+    resample(m, "15m").to_parquet(v2 / "TESTUSDT-15m.parquet")       # no 1m stored in v2
+    (v2 / "MANIFEST.json").write_text(json.dumps({"files": {}, "splits": {}}))
+    monkeypatch.setenv("BAAT_REFERENCE_VERSION", "v2")
+    h = load_ohlcv("TESTUSDT", "1h")                                  # built from 15m
+    pd.testing.assert_frame_equal(h, resample(m, "1h"))
+    with pytest.raises(FileNotFoundError):
+        load_ohlcv("TESTUSDT", "5m")                                  # finer than anything stored

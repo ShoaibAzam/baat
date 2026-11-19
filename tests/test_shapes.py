@@ -96,3 +96,10 @@ def test_standard_columns(family):
         d = out["direction"]
         assert ((out["target_level"] - out["neckline"]) * d > 0).all() or family == "spring"
         assert (out["start_pos"] <= out["signal_pos"]).all()
+
+
+def test_signal_time_keeps_utc():
+    df = make_candles(n=3000, freq="15min", seed=4)
+    for fam in ("flag", "converging", "cup_handle"):
+        out = detect(df, fam, k_atr=2.0)
+        assert str(out["signal_time"].dt.tz) == "UTC"
