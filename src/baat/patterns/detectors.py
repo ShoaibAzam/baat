@@ -195,7 +195,8 @@ def _finish(df, rows):
 
 def _shapes():
     from . import shapes
-    return {"cup_handle": shapes.cup_and_handle, "flag": shapes.flags, "converging": shapes.converging}
+    return {"cup_handle": shapes.cup_and_handle, "flag": shapes.flags, "converging": shapes.converging,
+            "rectangle": shapes.rectangles}
 
 
 PATTERNS = {
@@ -205,12 +206,13 @@ PATTERNS = {
     "cup_handle": None,      # filled lazily from shapes.py (avoids a circular import)
     "flag": None,
     "converging": None,      # wedges and triangles
+    "rectangle": None,       # trading ranges, fake-outs allowed
 }
 
 
 def detect(df: pd.DataFrame, family: str, k_atr: float = 3.0, swings: pd.DataFrame | None = None,
            **params) -> pd.DataFrame:
-    """Run one pattern family: double, head_shoulders, spring, cup_handle, flag, converging."""
+    """Run one pattern family: double, head_shoulders, spring, cup_handle, flag, converging, rectangle."""
     if family not in PATTERNS:
         raise ValueError(f"family must be one of {list(PATTERNS)}")
     if family == "spring":

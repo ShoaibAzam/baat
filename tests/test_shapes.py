@@ -103,3 +103,20 @@ def test_signal_time_keeps_utc():
     for fam in ("flag", "converging", "cup_handle"):
         out = detect(df, fam, k_atr=2.0)
         assert str(out["signal_time"].dt.tz) == "UTC"
+
+
+def test_rectangle_and_failed_break():
+    from baat.patterns import rectangles
+    rng_path = path(110, 100, 110.2, 100.3, 109.8, 100.1, 105, start=100.0)
+    breakdown = list(np.linspace(105, 97.5, 12))[1:]          # closes below the range...
+    back_in = list(np.linspace(97.5, 106, 12))[1:]            # ...then back inside
+    breakout = list(np.linspace(106, 114, 12))[1:]            # and out the top
+    df = from_closes([100.0] * 20 + rng_path + breakdown + back_in + breakout)
+    z = zigzag(df, k_atr=3.0)
+    plain = rectangles(df, z, max_wait=100)
+    assert len(plain) >= 1 and plain.iloc[0].direction == -1     # first break is down
+    with_failed = rectangles(df, z, max_wait=100, failed_break_bars=20)
+    names = list(with_failed["pattern"])
+    assert "rectangle (after failed break)" in names
+    later = with_failed[with_failed["pattern"] == "rectangle (after failed break)"].iloc[0]
+    assert later.direction == 1 and later.signal_pos > plain.iloc[0].signal_pos

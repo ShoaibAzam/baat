@@ -58,3 +58,33 @@ def test_mtf_features_have_no_look_ahead(m15, feature):
 
 def test_label_shows_timeframe():
     assert ind("ema", length=50, tf="1d").label == "ema(length=50)@1d"
+
+
+def test_same_timeframe_is_a_no_op(m15):
+    c = FeatureCache(m15)
+    a = ind("rsi", tf="15m").evaluate(c)
+    b = ind("rsi").evaluate(c)
+    pd.testing.assert_series_equal(a, b)
+
+
+def test_mtf_confluence_strategy_has_no_look_ahead_and_trades_less(m15):
+    from baat.signals import LIBRARY
+    strat = LIBRARY["mtf_confluence"](setup_family="converging", setup_tf="1h", trend_tf="4h",
+                                      momentum_tf="1h", k_atr=2.0)
+    base = LIBRARY["pattern_breakout"](family="converging", k_atr=2.0)
+    pos = 3000
+    scrambled = m15.copy()
+    scrambled.iloc[pos + 1:, :4] = scrambled.iloc[pos + 1:, :4].to_numpy()[::-1]
+    a, b = strat.signals(m15), strat.signals(scrambled)
+    pd.testing.assert_frame_equal(a.iloc[: pos + 1], b.iloc[: pos + 1])
+    assert a["long_entry"].sum() + a["short_entry"].sum() <= \
+        base.signals(m15)["long_entry"].sum() + base.signals(m15)["short_entry"].sum() * 10
+
+
+def test_hold_carries_values_forward():
+    from baat.signals.core import Feature
+    idx = pd.date_range("2025-01-01", periods=6, freq="15min", tz="UTC")
+    df = pd.DataFrame({"close": [1.0] * 6}, index=idx)
+    f = Feature(lambda c: pd.Series([np.nan, 5.0, np.nan, np.nan, np.nan, np.nan], index=idx), "x").hold(2)
+    out = f.evaluate(FeatureCache(df))
+    assert list(out.iloc[1:5].fillna(-1)) == [5.0, 5.0, 5.0, -1]

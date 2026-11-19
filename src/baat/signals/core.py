@@ -67,8 +67,15 @@ class FeatureCache:
             self._higher[tf] = resample(self.df, tf)
         return self._higher[tf]
 
+    def _is_base(self, tf: str | None) -> bool:
+        from ..data import timeframe_delta
+
+        return tf is None or timeframe_delta(tf) == self.base_step
+
     def indicator(self, name: str, tf: str | None = None, **params) -> pd.DataFrame:
         """A registered indicator on the base candles, or on timeframe ``tf`` aligned to them."""
+        if self._is_base(tf):
+            tf = None                      # same timeframe as the strategy: use the candles as they are
         key = (name, tf, tuple(sorted(params.items())))
         if key not in self._store:
             if tf is None:
@@ -82,7 +89,7 @@ class FeatureCache:
 
     def column(self, field: str, tf: str | None = None) -> pd.Series:
         """A raw candle column on the base candles, or on ``tf`` aligned to them."""
-        if tf is None:
+        if self._is_base(tf):
             return self.df[field]
         key = ("__column__", field, tf)
         if key not in self._store:
@@ -161,6 +168,10 @@ class Feature:
     def rolling_min(self, n: int) -> "Feature":
         """Lowest value over the last ``n`` candles (including this one)."""
         return Feature(lambda c: self.evaluate(c).rolling(n).min(), f"min({self.label}, {n})")
+
+    def hold(self, n: int) -> "Feature":
+        """Carry the last known value forward for up to ``n`` candles (e.g. a pattern's stop level)."""
+        return Feature(lambda c: self.evaluate(c).ffill(limit=n), f"{self.label} held {n}")
 
     def rising(self, n: int = 1) -> "Condition":
         """Higher than ``n`` candles ago."""

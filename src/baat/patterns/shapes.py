@@ -138,7 +138,8 @@ def cup_and_handle(df: pd.DataFrame, swings: pd.DataFrame, rim_tol_atr: float = 
 
 # --- flags and pennants ------------------------------------------------------------------
 
-def _flags_bullish(df, swings, pole_atr, pole_max, flag_min, flag_max, max_retrace, max_up_slope):
+def _flags_bullish(df, swings, pole_atr, pole_max, flag_min, flag_max, max_retrace, max_up_slope,
+                   min_flag_frac):
     h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
     n = len(df)
     s = swings.reset_index(drop=True)
@@ -151,7 +152,7 @@ def _flags_bullish(df, swings, pole_atr, pole_max, flag_min, flag_max, max_retra
         height = P.price - L.price
         if pi - li > pole_max or height < pole_atr * atr_p:
             continue                         # not a fast, strong pole
-        first = max(int(P["confirmed_index"]), pi + flag_min)
+        first = max(int(P["confirmed_index"]), pi + flag_min, pi + int(np.ceil(min_flag_frac * (pi - li))))
         for t in range(first, min(pi + flag_max + 1, n)):
             xs = np.arange(pi, t)
             if len(xs) < flag_min:
@@ -180,7 +181,7 @@ def _flags_bullish(df, swings, pole_atr, pole_max, flag_min, flag_max, max_retra
 
 def flags(df: pd.DataFrame, swings: pd.DataFrame, pole_atr: float = 4.0, pole_max: int = 15,
           flag_min: int = 4, flag_max: int = 30, max_retrace: float = 0.5,
-          max_up_slope: float = 0.05) -> pd.DataFrame:
+          max_up_slope: float = 0.05, min_flag_frac: float = 0.33) -> pd.DataFrame:
     """Bull/bear flags and pennants.
 
     Pole: a swing leg of at least ``pole_atr`` ATR within ``pole_max``
@@ -190,8 +191,14 @@ def flags(df: pd.DataFrame, swings: pd.DataFrame, pole_atr: float = 4.0, pole_ma
     ATR per candle). Pennant if the highs fall and the lows rise. Trigger: a
     close above the upper line. Stop: the flag's low. Target: breakout +
     pole height.
+
+    The flag must also last at least ``min_flag_frac`` of the pole's
+    duration, so a brief pause right after the pole isn't mistaken for a
+    flag (and a breakout isn't taken too early). The candle counts are per
+    timeframe: run on 4h or 1d (or use ``tf=`` in strategies) for multi-day
+    flags.
     """
-    args = (pole_atr, pole_max, flag_min, flag_max, max_retrace, max_up_slope)
+    args = (pole_atr, pole_max, flag_min, flag_max, max_retrace, max_up_slope, min_flag_frac)
     bull = dedupe_overlaps(_flags_bullish(df, swings, *args))
     bear = unmirror(dedupe_overlaps(_flags_bullish(mirror_df(df), mirror_swings(swings), *args)),
                     {"bull flag": "bear flag", "bull pennant": "bear pennant"})
@@ -276,5 +283,87 @@ def converging(df: pd.DataFrame, swings: pd.DataFrame, n_swings: int = 5, flat_t
                 "lines": [((x0, _at(up, x0)), (k, u)), ((x0, _at(lo, x0)), (k, w))],
             })
             break
+    out = _finish(df, rows)
+    return dedupe_overlaps(out.drop_duplicates(subset=["signal_pos"], keep="first"))
+
+
+# --- rectangles (trading ranges) ------------------------------------------------------------
+
+def rectangles(df: pd.DataFrame, swings: pd.DataFrame, n_swings: int = 6, tol_atr: float = 1.0,
+               flat_tol: float = 0.03, min_width_atr: float = 2.0, min_len: int = 15, max_len: int = 400,
+               fakeout_atr: float = 2.0, max_wait: int = 50, failed_break_bars: int = 0) -> pd.DataFrame:
+    """Rectangles: a flat trading range, traded on a close beyond it (either way).
+
+    The last ``n_swings`` swings must have their highs within ``tol_atr`` ATR
+    of the range top (the median swing high) and lows within ``tol_atr`` of
+    the bottom, both lines flat (slope at most ``flat_tol`` ATR per candle),
+    and the range at least ``min_width_atr`` ATR tall.
+
+    **Fake-outs are allowed**: one swing may poke beyond its edge by up to
+    ``fakeout_atr`` ATR (a sweep that closed back inside, like the early-
+    August dip in the July 2025 BTC range). Such detections are named
+    "rectangle (after fake-out)". Trigger: a close beyond the top (long) or
+    bottom (short) within ``max_wait`` candles of the last swing's
+    confirmation. Stop: the middle of the range (the far edge is usually too
+    far for a sensible risk). Target: breakout + range height.
+
+    **Failed breaks** (``failed_break_bars`` > 0): if price closes back inside
+    the range within that many candles after a break, the range stays valid
+    and the next break (often the other way) is reported too, as
+    "rectangle (after failed break)". The first, failed break is still
+    reported, because a strategy would have seen it at the time.
+    """
+    c = df["close"].to_numpy(float)
+    n = len(df)
+    s = swings.reset_index(drop=True)
+    rows = []
+    for j in range(n_swings - 1, len(s)):
+        g = s.iloc[j - n_swings + 1: j + 1]
+        x0, x1 = int(g["index"].min()), int(g["index"].max())
+        if not (min_len <= x1 - x0 <= max_len):
+            continue
+        hs, ls = g[g["type"] == "high"], g[g["type"] == "low"]
+        if len(hs) < 2 or len(ls) < 2:
+            continue
+        at = float(g.iloc[-1]["atr"])
+        top, bot = float(np.median(hs["price"])), float(np.median(ls["price"]))
+        if top - bot < min_width_atr * at:
+            continue
+        off_hi = (hs["price"] - top).abs() > tol_atr * at
+        off_lo = (ls["price"] - bot).abs() > tol_atr * at
+        # one swing may overshoot its edge (a fake-out), but not undershoot it
+        fake_hi = off_hi & (hs["price"] > top) & (hs["price"] - top <= fakeout_atr * at)
+        fake_lo = off_lo & (ls["price"] < bot) & (bot - ls["price"] <= fakeout_atr * at)
+        bad = (off_hi & ~fake_hi).sum() + (off_lo & ~fake_lo).sum()
+        fakes = int(fake_hi.sum() + fake_lo.sum())
+        if bad or fakes > 1:
+            continue
+        inside_hs, inside_ls = hs[~off_hi], ls[~off_lo]
+        up, lo = _line(inside_hs["index"], inside_hs["price"]), _line(inside_ls["index"], inside_ls["price"])
+        if (up and abs(up[0]) / at > flat_tol) or (lo and abs(lo[0]) / at > flat_tol):
+            continue
+        name = "rectangle (after fake-out)" if fakes else "rectangle"
+        k = int(g.iloc[-1]["confirmed_index"])
+        end = min(k + max_wait, n)
+        while k < end:
+            if c[k] > top or c[k] < bot:
+                d = 1 if c[k] > top else -1
+                mid = (top + bot) / 2
+                rows.append({
+                    "pattern": name, "signal_pos": k, "direction": d, "neckline": top if d > 0 else bot,
+                    "stop_level": mid, "target_level": float(c[k] + d * (top - bot)), "start_pos": x0,
+                    "points": [(int(r["index"]), float(r["price"])) for _, r in g.iterrows()],
+                    "lines": [((x0, top), (k, top)), ((x0, bot), (k, bot))],
+                })
+                if failed_break_bars <= 0:
+                    break
+                back = next((m for m in range(k + 1, min(k + failed_break_bars + 1, n))
+                             if bot <= c[m] <= top), None)
+                if back is None:
+                    break                    # the break held
+                name = "rectangle (after failed break)"
+                k, end = back + 1, min(back + 1 + max_wait, n)
+                continue
+            k += 1
     out = _finish(df, rows)
     return dedupe_overlaps(out.drop_duplicates(subset=["signal_pos"], keep="first"))

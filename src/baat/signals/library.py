@@ -232,7 +232,54 @@ def pattern_breakout(family: str = "converging", k_atr: float = 3.0, only: str =
     )
 
 
+def mtf_confluence(setup_family: str = "flag", setup_tf: str = "4h", trend_tf: str = "1d",
+                   trend_ema: int = 50, momentum_tf: str = "1h", setup_hold: int = 24, entry_channel: int = 8,
+                   min_confirm: int = 2, k_atr: float = 3.0, only: str = "") -> RuleStrategy:
+    """Multi-timeframe confluence: higher-timeframe setup, lower-timeframe entry, extra confirmations.
+
+    Long when ALL of:
+      - setup: a ``setup_family`` pattern broke out upwards on ``setup_tf``
+        within the last ``setup_hold`` candles of the strategy's timeframe;
+      - entry trigger: the strategy's own candle closes above the highest high
+        of its previous ``entry_channel`` candles;
+    and at least ``min_confirm`` of:
+      - trend: close above the ``trend_ema`` EMA on ``trend_tf``;
+      - momentum: RSI(14) above 50 on ``momentum_tf``;
+      - flow: taker buy ratio over the last 4 candles above 0.5.
+    Shorts mirror it. Stop and target come from the higher-timeframe
+    pattern (its invalidation level and measured move), carried forward
+    while the setup is active. Run it on a lower timeframe than
+    ``setup_tf``, e.g. ``--tf 15m``.
+    """
+    p = dict(family=setup_family, k_atr=k_atr, only=only, tf=setup_tf)
+    setup_long = pattern_signal(side="long", **p).within(setup_hold)
+    setup_short = pattern_signal(side="short", **p).within(setup_hold)
+    trigger_long = close > high.rolling_max(entry_channel).shift(1)
+    trigger_short = close < low.rolling_min(entry_channel).shift(1)
+    trend = close > ind("ema", length=trend_ema, tf=trend_tf)
+    rsi = ind("rsi", length=14, tf=momentum_tf)
+    flow = ind("taker_buy_ratio", length=4)
+    from .core import at_least
+    confirm_long = at_least(min_confirm, trend, rsi > 50, flow > 0.5)
+    confirm_short = at_least(min_confirm, ~trend, rsi < 50, flow < 0.5)
+    lvl = lambda which: pattern_level(which=which, **p).hold(setup_hold)
+    return RuleStrategy(
+        long_entry=setup_long & trigger_long & confirm_long,
+        short_entry=setup_short & trigger_short & confirm_short,
+        long_stop_level=lvl("long_stop"), short_stop_level=lvl("short_stop"),
+        long_target_level=lvl("long_target"), short_target_level=lvl("short_target"),
+        name=f"mtf_{setup_family}@{setup_tf}",
+        notes=f"{setup_tf} {setup_family} setup + entry breakout + {min_confirm} of trend@{trend_tf}/"
+              f"RSI@{momentum_tf}/taker flow",
+        params=dict(setup_family=setup_family, setup_tf=setup_tf, trend_tf=trend_tf, trend_ema=trend_ema,
+                    momentum_tf=momentum_tf, setup_hold=setup_hold, entry_channel=entry_channel,
+                    min_confirm=min_confirm, k_atr=k_atr, only=only),
+        default_risk=PATTERN_RISK,
+    )
+
+
 LIBRARY = {
+    "mtf_confluence": mtf_confluence,
     "pattern_breakout": pattern_breakout,
     "donchian_breakout": donchian_breakout,
     "squeeze_breakout": squeeze_breakout,
