@@ -18,13 +18,15 @@ DIRECTIONS = {"both": (True, True), "long": (True, False), "short": (False, True
 PRICE_COLUMNS = [
     "long_entry_price", "short_entry_price", "long_stop_level", "short_stop_level",
     "long_target_level", "short_target_level",
+    "long_tp1_level", "long_tp2_level", "long_tp3_level",
+    "short_tp1_level", "short_tp2_level", "short_tp3_level",
 ]
 
 TRADE_COLUMNS = [
     "side", "entry_type", "entry_time", "entry_price", "exit_time", "exit_price", "qty",
     "notional", "initial_stop", "stop", "target", "exit_reason", "gross_pnl", "fees",
     "funding", "pnl", "r", "bars", "equity_after",
-    "partial_price", "partial_qty", "best_price", "mfe_r", "mae_r", "target_progress",
+    "partial_price", "partial_qty", "tp_hits", "best_price", "mfe_r", "mae_r", "target_progress",
 ]
 
 
@@ -120,7 +122,22 @@ def run_backtest(
     day_start_equity = balance
     peak = balance
 
-    def open_position(i, d, price, fee_rate, entry_type, stop, target, vol):
+    def build_ladder(price, d, stop, tps):
+        unit = abs(price - stop)
+        items = []
+        if risk.partial_r is not None:
+            items.append((price + d * risk.partial_r * unit, risk.partial_frac, f"partial", risk.partial_breakeven))
+        for src, frac in risk.take_profits:
+            if src.startswith("r:"):
+                px = price + d * float(src[2:]) * unit
+            else:
+                px = tps.get(src, np.nan)
+            if np.isfinite(px) and d * (px - price) > 0:
+                items.append((px, frac, src, risk.ladder_breakeven))
+        items.sort(key=lambda it: d * (it[0] - price))
+        return [{"price": p, "frac": f, "label": lab, "breakeven": be, "done": False} for p, f, lab, be in items]
+
+    def open_position(i, d, price, fee_rate, entry_type, stop, target, vol, tps=None):
         nonlocal balance, pos
         if d * (price - stop) <= 0:   # fill would already be past the stop (gap): skip
             return
@@ -134,8 +151,9 @@ def run_backtest(
         pos = {"side": d, "qty": qty, "orig_qty": qty, "entry": price, "stop": stop, "initial_stop": stop,
                "target": target, "i": i, "entry_fee": fee, "funding": 0.0, "type": entry_type,
                "risk_amount": qty * abs(price - stop), "time_exit": False,
-               "partial_done": False, "partial_gross": 0.0, "partial_fee": 0.0,
-               "partial_price": np.nan, "partial_qty": 0.0, "move_to_entry": False}
+               "partial_gross": 0.0, "partial_fee": 0.0, "tp_hits": 0,
+               "partial_price": np.nan, "partial_qty": 0.0, "move_to_entry": False,
+               "ladder": build_ladder(price, d, stop, tps or {})}
 
     def close(i, price, reason, fee_rate):
         nonlocal balance, pos
@@ -161,6 +179,7 @@ def run_backtest(
             "r": pnl / pos["risk_amount"] if pos["risk_amount"] else np.nan,
             "bars": i - pos["i"] + 1, "equity_after": balance,
             "partial_price": pos["partial_price"], "partial_qty": pos["partial_qty"],
+            "tp_hits": pos["tp_hits"] + (1 if reason in ("tp1", "tp2", "tp3") or reason.startswith("r:") else 0),
             "best_price": best, "mfe_r": d * (best - pos["entry"]) / unit if unit else np.nan,
             "mae_r": d * (worst - pos["entry"]) / unit if unit else np.nan,
             "target_progress": (d * (best - pos["entry"]) / (d * (tgt - pos["entry"]))
@@ -171,6 +190,10 @@ def run_backtest(
     def levels(i, d):
         side = "long" if d > 0 else "short"
         return extra[f"{side}_stop_level"][i], extra[f"{side}_target_level"][i]
+
+    def tp_levels(i, d):
+        side = "long" if d > 0 else "short"
+        return {k: extra[f"{side}_{k}_level"][i] for k in ("tp1", "tp2", "tp3")}
 
     for i in range(first, n):
         if i == first or days[i] != days[i - 1]:
@@ -196,12 +219,12 @@ def run_backtest(
                     if risk.entry == "limit" and np.isfinite(limit_px):
                         pending = {"side": d, "price": limit_px, "expires": i - 1 + risk.limit_bars,
                                    "atr": atr_v[i - 1], "stop_level": stop_lv, "target_level": tgt_lv,
-                                   "vol": ann_vol[i - 1]}
+                                   "vol": ann_vol[i - 1], "tps": tp_levels(i - 1, d)}
                     elif risk.entry == "market":
                         entry = o[i] * (1 + d * slip)
                         stop, target = risk.stop_and_target(entry, d, atr_v[i - 1], stop_lv, tgt_lv)
                         open_position(i, d, entry, costs.taker_fee, "market", stop, target,
-                                      ann_vol[i - 1])
+                                      ann_vol[i - 1], tp_levels(i - 1, d))
 
         # 2) resting limit order
         if pending is not None and pos is None and not halted and not day_blocked:
@@ -214,7 +237,7 @@ def run_backtest(
             if fill is not None:
                 stop, target = risk.stop_and_target(px, d, pending["atr"], pending["stop_level"],
                                                     pending["target_level"])
-                open_position(i, d, fill, costs.maker_fee, "limit", stop, target, pending["vol"])
+                open_position(i, d, fill, costs.maker_fee, "limit", stop, target, pending["vol"], pending["tps"])
                 if pos is not None:
                     limit_filled_now = "price" if fill == px else "open"
                 pending = None
@@ -242,25 +265,39 @@ def run_backtest(
                 moved = stop != pos["initial_stop"]
                 close(i, fill * (1 - d * slip), "moved_stop" if moved else "stop", costs.taker_fee)
             else:
-                # partial profit: a resting limit order for part of the position
-                if risk.partial_r is not None and not pos["partial_done"] and not limit_filled_now:
-                    unit = abs(pos["entry"] - pos["initial_stop"])
-                    ppx = pos["entry"] + d * risk.partial_r * unit
-                    before_target = target is None or d * (target - ppx) > 0
-                    if before_target and (h[i] >= ppx if d > 0 else l[i] <= ppx):
-                        pfill = max(o[i], ppx) if d > 0 else min(o[i], ppx)
-                        pq = pos["qty"] * risk.partial_frac
+                # partial profits / target ladder: resting limit orders for parts of the position
+                if not limit_filled_now:
+                    for lv in pos["ladder"]:
+                        if lv["done"]:
+                            continue
+                        px = lv["price"]
+                        if target is not None and d * (px - target) >= 0:
+                            break                           # the main target comes first
+                        if not (h[i] >= px if d > 0 else l[i] <= px):
+                            break                           # levels are in order of distance
+                        pfill = max(o[i], px) if d > 0 else min(o[i], px)
+                        pq = min(pos["orig_qty"] * lv["frac"], pos["qty"])
                         if costs.qty_step:
                             pq = np.floor(pq / costs.qty_step + 1e-9) * costs.qty_step
-                        if 0 < pq < pos["qty"]:
-                            pg = d * pq * (pfill - pos["entry"])
-                            pf = pq * pfill * costs.maker_fee
-                            balance += pg - pf
-                            pos["qty"] -= pq
-                            pos.update(partial_done=True, partial_gross=pg, partial_fee=pf,
-                                       partial_price=pfill, partial_qty=pq,
-                                       move_to_entry=risk.partial_breakeven)
-                if tgt_hit:
+                        lv["done"] = True
+                        if pos["qty"] - pq <= 1e-12:
+                            close(i, pfill, lv["label"], costs.maker_fee)
+                            break
+                        if pq <= 0:
+                            continue
+                        pg = d * pq * (pfill - pos["entry"])
+                        pf = pq * pfill * costs.maker_fee
+                        balance += pg - pf
+                        pos["qty"] -= pq
+                        pos["partial_gross"] += pg
+                        pos["partial_fee"] += pf
+                        pos["partial_qty"] += pq
+                        pos["tp_hits"] += 1
+                        if not np.isfinite(pos["partial_price"]):
+                            pos["partial_price"] = pfill
+                        if lv["breakeven"]:
+                            pos["move_to_entry"] = True
+                if pos is not None and tgt_hit:
                     fill = max(o[i], target) if d > 0 else min(o[i], target)
                     close(i, fill, "target", costs.maker_fee)
 

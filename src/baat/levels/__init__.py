@@ -15,8 +15,9 @@ from .score import build_sr_levels, level_tolerance, score_levels
 from .causal import confirmed_pivots, levels_as_of, rolling_levels
 from .round import round_levels
 from .swings import zigzag
+from .fib import fib_levels
 
 __all__ = [
     "cluster_levels", "detect_pivots", "rank_pivots", "build_sr_levels", "level_tolerance",
-    "score_levels", "confirmed_pivots", "levels_as_of", "rolling_levels", "round_levels", "zigzag",
+    "score_levels", "confirmed_pivots", "levels_as_of", "rolling_levels", "round_levels", "zigzag", "fib_levels",
 ]

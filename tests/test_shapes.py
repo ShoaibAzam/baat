@@ -156,3 +156,20 @@ def test_flag_stop_ignores_the_pole_top_candles_wick():
     ev = out[out["signal_time"] == pd.Timestamp("2025-07-13 04:00", tz="UTC")].iloc[0]
     assert ev.pattern == "bull flag"
     assert ev.stop_level == pytest.approx(115_222.0, abs=1.0)
+
+
+def test_fib_levels_from_a_confirmed_leg():
+    from baat.levels import fib_levels
+    df = from_closes([100.0] * 20 + path(110, 104, 106, start=100.0))
+    z = zigzag(df, k_atr=3.0)
+    f = fib_levels(df, k_atr=3.0, swings=z)
+    hi = z[z["type"] == "high"].iloc[0]                         # the 110 swing high (leg A=99.8 -> B=110.2)
+    k = int(hi.confirmed_index)
+    row = f.iloc[k]
+    a, b = 99.8, 110.2
+    assert row.fib_dir == 1 and row.fib_a == pytest.approx(a) and row.fib_b == pytest.approx(b)
+    assert row.fib_618 == pytest.approx(b - 0.618 * (b - a))
+    assert row.ext_1618 == pytest.approx(a + 1.618 * (b - a))
+    c_low = df["low"].iloc[int(hi["index"]) + 1: k + 1].min()
+    assert row.fib_c == pytest.approx(c_low) and row.proj_1000 == pytest.approx(c_low + (b - a))
+    assert f.iloc[: int(z.iloc[1].confirmed_index)]["fib_dir"].isna().all()   # nothing before the leg is known

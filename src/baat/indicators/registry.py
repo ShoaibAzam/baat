@@ -282,3 +282,10 @@ def _pattern_signals(df, family, k_atr, only):
         out[f"{side}_stop"][k] = ev.stop_level
         out[f"{side}_target"][k] = ev.target_level
     return pd.DataFrame(out, index=df.index)
+
+
+@register("fib", "Fibonacci retracements/extensions/projections of the latest confirmed swing leg", k_atr=3.0)
+def _fib(df, k_atr):
+    from ..levels import fib_levels   # imported here to avoid a circular import
+
+    return fib_levels(df, k_atr=k_atr)

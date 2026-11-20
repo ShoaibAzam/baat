@@ -172,3 +172,29 @@ def room_to_support(min_atr: float = 3.0, tf: str | None = None, top: int = 5,
         r = room.evaluate(c)
         return r.isna() | (r >= min_atr)
     return Condition(fn, f"room_to_support >= {min_atr:g} ATR" + (f"@{tf}" if tf else ""))
+
+
+# --- Fibonacci ------------------------------------------------------------------------
+
+def fib(column: str, k_atr: float = 3.0, tf: str | None = None) -> Feature:
+    """A Fibonacci column: fib_382/500/618/786, ext_1272/1618/2000, proj_1000/1618,
+    retracement, fib_dir, fib_a, fib_b, fib_c (see ``baat.levels.fib``)."""
+    return ind("fib", column=column, k_atr=k_atr, tf=tf)
+
+
+def in_fib_zone(lo: float = 0.5, hi: float = 0.618, side: str = "long", k_atr: float = 3.0,
+                tf: str | None = None) -> Condition:
+    """Price has pulled back between ``lo`` and ``hi`` of the latest leg in ``side``'s direction.
+
+    For longs the leg must be up (a pullback in an up move); for shorts, down.
+    """
+    d = 1 if side == "long" else -1
+    retr = fib("retracement", k_atr, tf)
+    direction = fib("fib_dir", k_atr, tf)
+    return Condition(lambda c: (direction.evaluate(c) == d) & retr.evaluate(c).between(lo, hi),
+                     f"in_fib_zone({lo:g}-{hi:g}, {side})" + (f"@{tf}" if tf else ""))
+
+
+def fib_target(kind: str = "proj", ratio: float = 1.0, k_atr: float = 3.0, tf: str | None = None) -> Feature:
+    """A Fibonacci target price: kind 'proj' (from the pullback low/high) or 'ext' (from A)."""
+    return fib(f"{kind}_{int(ratio * 1000)}", k_atr, tf)

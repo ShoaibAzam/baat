@@ -19,6 +19,12 @@ A ``Risk`` bundles every decision that isn't "should I enter":
 - **partial profit**: ``partial_r`` closes ``partial_frac`` of the position
   once it's that many R in profit (a resting limit order, maker fee), and
   by default moves the stop to the entry for the rest;
+- **target ladder**: ``take_profits`` lists exits as (source, fraction of
+  the position), e.g. ``(("tp1", 0.5), ("tp2", 0.5))``. Sources are the
+  strategy's ``tp1``/``tp2``/``tp3`` levels (e.g. Fibonacci projections or
+  the next confluence zone) or ``"r:1.5"`` (1.5 x the stop distance). Levels
+  are filled in order of distance; fractions adding up to 1 close the whole
+  position at the last one;
 - **account limits**: ``max_daily_loss`` stops trading for the rest of the
   UTC day, ``max_drawdown`` stops trading for good (kill switch).
 
@@ -154,6 +160,8 @@ class Risk:
     partial_r: float | None = None        # take part profit when the trade is this many R in profit
     partial_frac: float = 0.5             # share of the position closed at partial_r
     partial_breakeven: bool = True        # after the partial, move the stop to the entry (from the next candle)
+    take_profits: tuple = ()              # target ladder: (("tp1", 0.5), ("tp2", 0.5)) or ("r:1.5", 0.3)...
+    ladder_breakeven: bool = True         # after the first ladder exit, move the stop to the entry
     sizing: str = "risk"                  # "risk" (from the stop) or "vol_target"
     vol_target: float = 0.25              # annualised volatility per position for vol_target sizing
     vol_lookback: int = 60                # candles of returns used to estimate volatility
@@ -165,6 +173,12 @@ class Risk:
             raise ValueError("sizing must be 'risk' or 'vol_target'")
         if not 0 < self.partial_frac < 1:
             raise ValueError("partial_frac must be between 0 and 1")
+        for item in self.take_profits:
+            src, frac = item
+            if not (src in ("tp1", "tp2", "tp3") or str(src).startswith("r:")) or not 0 < frac <= 1:
+                raise ValueError(f"bad take_profits entry {item!r}; use ('tp1', 0.5) or ('r:1.5', 0.3)")
+        if sum(f for _, f in self.take_profits) > 1 + 1e-9:
+            raise ValueError("take_profits fractions add up to more than 1")
 
     @property
     def stop_rule(self):
@@ -224,6 +238,9 @@ class Risk:
         if self.partial_r is not None:
             parts.append(f"take {self.partial_frac:.0%} at {self.partial_r:g}R"
                          + (" then breakeven" if self.partial_breakeven else ""))
+        if self.take_profits:
+            parts.append("take profits " + ", ".join(f"{f:.0%} at {src}" for src, f in self.take_profits)
+                         + (" (breakeven after the first)" if self.ladder_breakeven else ""))
         if self.trail_atr is not None and self.trail_after_r is not None:
             parts.append(f"trailing starts at {self.trail_after_r:g}R")
         for name, label in [("trail_atr", "trail {:g} ATR"), ("breakeven_r", "breakeven at {:g}R"),
@@ -276,6 +293,8 @@ RISK_PRESETS = {
     "pattern_managed": replace(PATTERN, breakeven_r=1.0, trail_atr=3.0, trail_after_r=1.0),
     # ... plus: take half at +1R (stop to entry for the rest), then trail the rest at 3 ATR
     "pattern_partial": replace(PATTERN, partial_r=1.0, partial_frac=0.5, trail_atr=3.0, trail_after_r=1.0),
+    # pattern stop; half at TP1, rest at TP2 (strategy levels, e.g. Fibonacci), stop to entry after TP1
+    "pattern_ladder": replace(PATTERN, target=None, min_reward_r=None, take_profits=(("tp1", 0.5), ("tp2", 0.5))),
     # trend following: size for 25%/yr volatility, wide 3 ATR stop, no target
     "trend_vol": Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None, max_leverage=2.0),
 }

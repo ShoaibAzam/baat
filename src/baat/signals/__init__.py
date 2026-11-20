@@ -19,11 +19,14 @@ from .conditions import (
     pattern_level, pattern_signal, price, room_to_resistance, room_to_support,
     touched_resistance, touched_support, volume,
 )
-from .core import NEVER, Condition, Feature, FeatureCache, RuleStrategy, at_least, score
+from .core import (
+    NEVER, Condition, Feature, FeatureCache, RuleStrategy, at_least, at_least_categories, category_score,
+    score,
+)
 from .library import LIBRARY
 
 __all__ = [
-    "Condition", "Feature", "FeatureCache", "RuleStrategy", "NEVER", "LIBRARY", "score", "at_least",
+    "Condition", "Feature", "FeatureCache", "RuleStrategy", "NEVER", "LIBRARY", "score", "at_least", "category_score", "at_least_categories",
     "ind", "price", "close", "open_", "high", "low", "volume",
     "touched_support", "touched_resistance", "broke_resistance", "broke_support",
     "near_support", "near_resistance",

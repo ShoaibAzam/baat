@@ -307,3 +307,45 @@ def test_trailing_waits_for_trail_after_r():
     assert early.trades.iloc[0].exit_reason == "moved_stop"     # trailed up and got hit at ~99.6
     assert late.trades.iloc[0].exit_reason == "end_of_data"     # stop stayed at 97.1
     assert late.trades.iloc[0].stop == pytest.approx(100.0 * (1 + SLIP) - 3.0)
+
+
+# --- target ladder (TP1 / TP2) ---------------------------------------------------------------
+
+def test_ladder_tp1_then_tp2_from_strategy_levels():
+    # entry 100.1 (stop 97.1); TP1 102 (half), TP2 104 (rest); stop to entry after TP1
+    rows = [(100, 102.5, 99.8, 102.3), (102.3, 104.5, 102.0, 104.2)]
+    script = {19: {"long_entry": True, "long_tp1_level": 102.0, "long_tp2_level": 104.0}}
+    _, r = bt(rows, script, target=None, take_profits=(("tp1", 0.5), ("tp2", 0.5)))
+    t = r.trades.iloc[0]
+    entry, qty = 100.0 * (1 + SLIP), 10_000 * 0.01 / 3.0
+    assert t.exit_reason == "tp2" and t.exit_price == pytest.approx(104.0)
+    assert t.partial_price == pytest.approx(102.0) and t.tp_hits == 2
+    gross = qty / 2 * (102 - entry) + qty / 2 * (104 - entry)
+    fees = qty * entry * TAKER + qty / 2 * 102 * MAKER + qty / 2 * 104 * MAKER
+    assert t.pnl == pytest.approx(gross - fees)
+
+
+def test_ladder_breakeven_after_tp1():
+    rows = [(100, 102.5, 99.8, 102.3), (102.3, 102.4, 99.0, 99.5)]
+    script = {19: {"long_entry": True, "long_tp1_level": 102.0, "long_tp2_level": 104.0}}
+    _, r = bt(rows, script, target=None, take_profits=(("tp1", 0.5), ("tp2", 0.5)))
+    t = r.trades.iloc[0]
+    assert t.exit_reason == "moved_stop" and t.stop == pytest.approx(100.0 * (1 + SLIP)) and t.tp_hits == 1
+
+
+def test_ladder_r_multiples_and_missing_levels():
+    rows = [(100, 103.5, 99.8, 103.2), (103.2, 103.6, 102.8, 103.0)]
+    # tp1 missing (NaN) -> skipped; r:1 = 103.1 takes 30%; remainder exits at the end
+    script = {19: {"long_entry": True, "long_tp2_level": float("nan")}}
+    _, r = bt(rows, script, target=None, take_profits=(("tp1", 0.5), ("r:1", 0.3)))
+    t = r.trades.iloc[0]
+    assert t.partial_price == pytest.approx(100.0 * (1 + SLIP) + 3.0)
+    assert t.partial_qty == pytest.approx(0.3 * t.qty)
+    assert t.exit_reason == "end_of_data"
+
+
+def test_ladder_validation():
+    with pytest.raises(ValueError):
+        Risk(take_profits=(("tp9", 0.5),))
+    with pytest.raises(ValueError):
+        Risk(take_profits=(("tp1", 0.7), ("tp2", 0.6)))

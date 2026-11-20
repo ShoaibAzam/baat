@@ -261,6 +261,49 @@ def score(*items) -> Feature:
     return Feature(fn, f"score[{label}]")
 
 
+def category_score(**categories) -> Feature:
+    """Confluence counted by category: each category scores at most one point (or its weight).
+
+    Keyword arguments are categories, each a condition or a list of
+    conditions; ``(conditions, weight)`` sets a weight:
+
+        category_score(trend=[daily_up, structure_up], momentum=[rsi_ok, macd_up],
+                       flow=cvd_rising, level=(in_zone, 2))
+
+    A category counts if *any* of its conditions is true, so three momentum
+    oscillators agreeing still count once (they measure the same thing).
+    """
+    norm = {}
+    for name, val in categories.items():
+        weight = 1.0
+        if isinstance(val, tuple) and len(val) == 2 and isinstance(val[1], (int, float)):
+            val, weight = val
+        conds = [val] if isinstance(val, Condition) else list(val)
+        if not conds:
+            continue
+        norm[name] = (conds, float(weight))
+    if not norm:
+        raise ValueError("category_score() needs at least one category")
+
+    def fn(cache):
+        total = pd.Series(0.0, index=cache.df.index)
+        for conds, w in norm.values():
+            any_true = pd.Series(False, index=cache.df.index)
+            for cond in conds:
+                any_true = any_true | cond.evaluate(cache)
+            total = total + w * any_true.astype(float)
+        return total
+
+    label = ", ".join(f"{n}" + (f" x{w:g}" if w != 1 else "") for n, (_, w) in norm.items())
+    return Feature(fn, f"categories[{label}]")
+
+
+def at_least_categories(k: float, **categories) -> Condition:
+    """True when at least ``k`` categories agree (see ``category_score``)."""
+    sc = category_score(**categories)
+    return Condition(lambda c: sc.evaluate(c) >= k, f"at least {k:g} of {sc.label}")
+
+
 def at_least(k: float, *items) -> Condition:
     """True when at least ``k`` of the conditions (or weight) agree: confluence."""
     sc = score(*items)
@@ -272,6 +315,8 @@ def at_least(k: float, *items) -> Condition:
 PRICE_FIELDS = [
     "long_entry_price", "short_entry_price", "long_stop_level", "short_stop_level",
     "long_target_level", "short_target_level",
+    "long_tp1_level", "long_tp2_level", "long_tp3_level",
+    "short_tp1_level", "short_tp2_level", "short_tp3_level",
 ]
 
 
@@ -288,7 +333,9 @@ class RuleStrategy:
     - ``long_entry_price`` / ``short_entry_price``: where to rest a limit
       order (used when ``Risk(entry="limit")``), e.g. the support level;
     - ``long_stop_level`` / ``short_stop_level``: level for ``LevelStop``;
-    - ``long_target_level`` / ``short_target_level``: level for ``LevelTarget``.
+    - ``long_target_level`` / ``short_target_level``: level for ``LevelTarget``;
+    - ``long_tp1_level`` ... ``short_tp3_level``: levels for the risk's
+      ``take_profits`` ladder (e.g. Fibonacci projections, confluence zones).
 
     ``default_risk`` is the risk setup the strategy was designed for; scripts
     use it unless told otherwise.
@@ -304,6 +351,12 @@ class RuleStrategy:
     short_stop_level: Feature | None = None
     long_target_level: Feature | None = None
     short_target_level: Feature | None = None
+    long_tp1_level: Feature | None = None
+    long_tp2_level: Feature | None = None
+    long_tp3_level: Feature | None = None
+    short_tp1_level: Feature | None = None
+    short_tp2_level: Feature | None = None
+    short_tp3_level: Feature | None = None
     name: str = "rules"
     notes: str = ""
     params: dict = field(default_factory=dict)

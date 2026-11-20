@@ -158,3 +158,19 @@ def test_with_filters_only_narrows_entries(df):
     assert b["long_entry"].sum() < a["long_entry"].sum()
     assert b["long_exit"].equals(a["long_exit"])        # exits unchanged
     assert base.name == "rules_ema_cross_5_20"          # original untouched
+
+
+def test_category_score_counts_each_category_once(df):
+    from baat.signals import at_least_categories, category_score
+    cache = FeatureCache(df)
+    m1, m2, m3 = ind("rsi") > 50, ind("macd") > 0, close.rising(3)       # three momentum-ish
+    t1 = close > ind("ema", length=50)
+    sc = category_score(momentum=[m1, m2, m3], trend=t1).evaluate(cache)
+    mom_any = (m1.evaluate(cache) | m2.evaluate(cache) | m3.evaluate(cache)).astype(float)
+    pd.testing.assert_series_equal(sc, mom_any + t1.evaluate(cache).astype(float), check_names=False)
+    assert sc.max() <= 2                                       # never more than one per category
+    weighted = category_score(momentum=([m1], 2.0), trend=t1).evaluate(cache)
+    assert weighted.max() <= 3
+    cond = at_least_categories(2, momentum=[m1, m2], trend=t1)
+    assert cond.evaluate(cache).equals(category_score(momentum=[m1, m2], trend=t1).evaluate(cache) >= 2)
+    assert "momentum" in cond.label and "trend" in cond.label
