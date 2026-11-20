@@ -24,6 +24,7 @@ TRADE_COLUMNS = [
     "side", "entry_type", "entry_time", "entry_price", "exit_time", "exit_price", "qty",
     "notional", "initial_stop", "stop", "target", "exit_reason", "gross_pnl", "fees",
     "funding", "pnl", "r", "bars", "equity_after",
+    "partial_price", "partial_qty", "best_price", "mfe_r", "mae_r", "target_progress",
 ]
 
 
@@ -74,7 +75,9 @@ def run_backtest(
        candle gaps past it), plus slippage, taker fee; the target fills as a
        maker order. A candle reaching both counts as a stop. On the candle a
        limit order fills, only the stop is checked (we can't tell whether
-       the target was reached before or after the fill).
+       the target was reached before or after the fill). A partial profit
+       (``risk.partial_r``) fills like a target, for part of the position,
+       if the stop wasn't hit on that candle.
     5. At the close: mark to market; apply the account limits (daily loss,
        kill switch), which close any position at the close; then update the
        trailing stop / breakeven / time exit for the next candle.
@@ -128,27 +131,40 @@ def run_backtest(
             return
         fee = qty * price * fee_rate
         balance -= fee
-        pos = {"side": d, "qty": qty, "entry": price, "stop": stop, "initial_stop": stop,
+        pos = {"side": d, "qty": qty, "orig_qty": qty, "entry": price, "stop": stop, "initial_stop": stop,
                "target": target, "i": i, "entry_fee": fee, "funding": 0.0, "type": entry_type,
-               "risk_amount": qty * abs(price - stop), "time_exit": False}
+               "risk_amount": qty * abs(price - stop), "time_exit": False,
+               "partial_done": False, "partial_gross": 0.0, "partial_fee": 0.0,
+               "partial_price": np.nan, "partial_qty": 0.0, "move_to_entry": False}
 
     def close(i, price, reason, fee_rate):
         nonlocal balance, pos
         d, qty = pos["side"], pos["qty"]
-        gross = d * qty * (price - pos["entry"])
+        gross_rest = d * qty * (price - pos["entry"])
         fee = qty * price * fee_rate
-        balance += gross - fee
-        fees = pos["entry_fee"] + fee
+        balance += gross_rest - fee
+        gross = gross_rest + pos["partial_gross"]
+        fees = pos["entry_fee"] + pos["partial_fee"] + fee
         pnl = gross - fees - pos["funding"]
+        # how far the trade went in its favour (and against it) while open
+        unit = abs(pos["entry"] - pos["initial_stop"])
+        best = h[pos["i"]: i + 1].max() if d > 0 else l[pos["i"]: i + 1].min()
+        worst = l[pos["i"]: i + 1].min() if d > 0 else h[pos["i"]: i + 1].max()
+        tgt = pos["target"]
         trades.append({
             "side": "long" if d > 0 else "short", "entry_type": pos["type"],
             "entry_time": df.index[pos["i"]], "entry_price": pos["entry"],
-            "exit_time": df.index[i], "exit_price": price, "qty": qty,
-            "notional": qty * pos["entry"], "initial_stop": pos["initial_stop"],
-            "stop": pos["stop"], "target": pos["target"], "exit_reason": reason,
+            "exit_time": df.index[i], "exit_price": price, "qty": pos["orig_qty"],
+            "notional": pos["orig_qty"] * pos["entry"], "initial_stop": pos["initial_stop"],
+            "stop": pos["stop"], "target": tgt, "exit_reason": reason,
             "gross_pnl": gross, "fees": fees, "funding": pos["funding"], "pnl": pnl,
             "r": pnl / pos["risk_amount"] if pos["risk_amount"] else np.nan,
             "bars": i - pos["i"] + 1, "equity_after": balance,
+            "partial_price": pos["partial_price"], "partial_qty": pos["partial_qty"],
+            "best_price": best, "mfe_r": d * (best - pos["entry"]) / unit if unit else np.nan,
+            "mae_r": d * (worst - pos["entry"]) / unit if unit else np.nan,
+            "target_progress": (d * (best - pos["entry"]) / (d * (tgt - pos["entry"]))
+                                if tgt is not None and tgt != pos["entry"] else np.nan),
         })
         pos = None
 
@@ -225,9 +241,28 @@ def run_backtest(
                     fill = stop  # filled on the way down, so the stop came after the open
                 moved = stop != pos["initial_stop"]
                 close(i, fill * (1 - d * slip), "moved_stop" if moved else "stop", costs.taker_fee)
-            elif tgt_hit:
-                fill = max(o[i], target) if d > 0 else min(o[i], target)
-                close(i, fill, "target", costs.maker_fee)
+            else:
+                # partial profit: a resting limit order for part of the position
+                if risk.partial_r is not None and not pos["partial_done"] and not limit_filled_now:
+                    unit = abs(pos["entry"] - pos["initial_stop"])
+                    ppx = pos["entry"] + d * risk.partial_r * unit
+                    before_target = target is None or d * (target - ppx) > 0
+                    if before_target and (h[i] >= ppx if d > 0 else l[i] <= ppx):
+                        pfill = max(o[i], ppx) if d > 0 else min(o[i], ppx)
+                        pq = pos["qty"] * risk.partial_frac
+                        if costs.qty_step:
+                            pq = np.floor(pq / costs.qty_step + 1e-9) * costs.qty_step
+                        if 0 < pq < pos["qty"]:
+                            pg = d * pq * (pfill - pos["entry"])
+                            pf = pq * pfill * costs.maker_fee
+                            balance += pg - pf
+                            pos["qty"] -= pq
+                            pos.update(partial_done=True, partial_gross=pg, partial_fee=pf,
+                                       partial_price=pfill, partial_qty=pq,
+                                       move_to_entry=risk.partial_breakeven)
+                if tgt_hit:
+                    fill = max(o[i], target) if d > 0 else min(o[i], target)
+                    close(i, fill, "target", costs.maker_fee)
 
         # 5) close of the candle
         unreal = 0.0 if pos is None else pos["side"] * pos["qty"] * (c[i] - pos["entry"])
@@ -261,6 +296,8 @@ def run_backtest(
             if risk.trail_atr is not None and not np.isnan(atr_v[i]):
                 cand = c[i] - d * risk.trail_atr * atr_v[i]
                 pos["stop"] = max(pos["stop"], cand) if d > 0 else min(pos["stop"], cand)
+            if pos["move_to_entry"]:
+                pos["stop"] = max(pos["stop"], pos["entry"]) if d > 0 else min(pos["stop"], pos["entry"])
             if risk.breakeven_r is not None:
                 unit_risk = abs(pos["entry"] - pos["initial_stop"])
                 if d * (c[i] - pos["entry"]) >= risk.breakeven_r * unit_risk:

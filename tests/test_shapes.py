@@ -142,3 +142,17 @@ def test_combine_handles_empty_tables():
     assert combine([empty, empty]).empty
     full = detect(make_candles(n=3000, freq="15min", seed=4), "converging", k_atr=2.0)
     assert len(combine([empty, full])) == len(full)
+
+
+def test_flag_stop_ignores_the_pole_top_candles_wick():
+    """Owner's example: the 4h bull flag of 2025-07-13. Its pole-top candle (Jul 10 20:00) had a
+    wick to 113,271, which used to become the stop; the consolidation's own low is 115,222."""
+    from baat.data import load_ohlcv, resample
+    from baat.data.reference import reference_dir
+    if not (reference_dir("v1") / "MANIFEST.json").exists():
+        pytest.skip("reference data not present")
+    h4 = resample(load_ohlcv("BTCUSDT", "15m", split="train", version="v1"), "4h")
+    out = flags(h4, zigzag(h4, k_atr=3.0))
+    ev = out[out["signal_time"] == pd.Timestamp("2025-07-13 04:00", tz="UTC")].iloc[0]
+    assert ev.pattern == "bull flag"
+    assert ev.stop_level == pytest.approx(115_222.0, abs=1.0)

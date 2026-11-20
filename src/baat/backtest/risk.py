@@ -16,6 +16,9 @@ A ``Risk`` bundles every decision that isn't "should I enter":
   before the next level), or None; ``min_reward_r`` skips trades whose
   target is too close for the risk taken;
 - **time**: ``max_bars`` closes a position that has run too long;
+- **partial profit**: ``partial_r`` closes ``partial_frac`` of the position
+  once it's that many R in profit (a resting limit order, maker fee), and
+  by default moves the stop to the entry for the rest;
 - **account limits**: ``max_daily_loss`` stops trading for the rest of the
   UTC day, ``max_drawdown`` stops trading for good (kill switch).
 
@@ -147,6 +150,9 @@ class Risk:
     min_reward_r: float | None = None     # skip trades whose target is closer than this many R
     max_daily_loss: float | None = None   # e.g. 0.03: stop trading for the UTC day after -3%
     max_drawdown: float | None = None     # e.g. 0.20: stop trading for good after -20% from peak
+    partial_r: float | None = None        # take part profit when the trade is this many R in profit
+    partial_frac: float = 0.5             # share of the position closed at partial_r
+    partial_breakeven: bool = True        # after the partial, move the stop to the entry (from the next candle)
     sizing: str = "risk"                  # "risk" (from the stop) or "vol_target"
     vol_target: float = 0.25              # annualised volatility per position for vol_target sizing
     vol_lookback: int = 60                # candles of returns used to estimate volatility
@@ -156,6 +162,8 @@ class Risk:
             raise ValueError("entry must be 'market' or 'limit'")
         if self.sizing not in ("risk", "vol_target"):
             raise ValueError("sizing must be 'risk' or 'vol_target'")
+        if not 0 < self.partial_frac < 1:
+            raise ValueError("partial_frac must be between 0 and 1")
 
     @property
     def stop_rule(self):
@@ -212,6 +220,9 @@ class Risk:
         parts = [size, f"entry {self.entry}"
                  + (f" ({self.limit_bars} bars)" if self.entry == "limit" else ""),
                  f"stop {self.stop_rule}", f"target {self.target_rule}"]
+        if self.partial_r is not None:
+            parts.append(f"take {self.partial_frac:.0%} at {self.partial_r:g}R"
+                         + (" then breakeven" if self.partial_breakeven else ""))
         for name, label in [("trail_atr", "trail {:g} ATR"), ("breakeven_r", "breakeven at {:g}R"),
                             ("max_bars", "max {} bars"), ("min_reward_r", "min reward {:g}R"),
                             ("max_daily_loss", "daily loss limit {:.0%}"),

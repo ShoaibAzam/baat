@@ -157,10 +157,13 @@ def _flags_bullish(df, swings, pole_atr, pole_max, flag_min, flag_max, max_retra
             xs = np.arange(pi, t)
             if len(xs) < flag_min:
                 continue
-            if P.price - l[pi:t].min() > max_retrace * height or c[t] < L.price:
+            # The consolidation starts after the pole's top candle: that candle's own
+            # wick belongs to the pole, not the flag (it set a far-too-wide stop before).
+            flag_low = l[pi + 1:t].min()
+            if P.price - flag_low > max_retrace * height or c[t] < L.price:
                 break                        # gave back too much of the pole
-            up = _line(xs - pi, h[pi:t])
-            lo = _line(xs - pi, l[pi:t])
+            up = _line(xs - pi, h[pi:t])     # upper line anchored at the pole top
+            lo = _line(xs[1:] - pi, l[pi + 1:t])
             if up[0] / atr_p > max_up_slope:
                 continue                     # consolidation climbing: not a flag
             upper_now = _at(up, t - pi)
@@ -168,12 +171,12 @@ def _flags_bullish(df, swings, pole_atr, pole_max, flag_min, flag_max, max_retra
                 pennant = up[0] < 0 < lo[0]
                 rows.append({
                     "pattern": "bull pennant" if pennant else "bull flag", "signal_pos": t, "direction": 1,
-                    "neckline": float(upper_now), "stop_level": float(l[pi:t].min()),
+                    "neckline": float(upper_now), "stop_level": float(flag_low),
                     "target_level": float(c[t] + height), "start_pos": li,
                     "points": [(li, L.price), (pi, P.price)],
                     "lines": [((li, L.price), (pi, P.price)),
                               ((pi, _at(up, 0)), (t, upper_now)),
-                              ((pi, _at(lo, 0)), (t, _at(lo, t - pi)))],
+                              ((pi + 1, _at(lo, 1)), (t, _at(lo, t - pi)))],
                 })
                 break
     return _finish(df, rows)
@@ -189,8 +192,9 @@ def flags(df: pd.DataFrame, swings: pd.DataFrame, pole_atr: float = 4.0, pole_ma
     that give back at most ``max_retrace`` of the pole, with the line through
     their highs flat or sloping against the pole (at most ``max_up_slope``
     ATR per candle). Pennant if the highs fall and the lows rise. Trigger: a
-    close above the upper line. Stop: the flag's low. Target: breakout +
-    pole height.
+    close above the upper line. Stop: the flag's low, taken from the
+    candles *after* the pole's top candle (its wick is part of the pole).
+    Target: breakout + pole height.
 
     The flag must also last at least ``min_flag_frac`` of the pole's
     duration, so a brief pause right after the pole isn't mistaken for a

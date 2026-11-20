@@ -239,3 +239,50 @@ def test_vol_target_in_engine_uses_volatility_known_before_entry():
     t = res.trades.iloc[0]
     vol = (np.log(df["close"]).diff().rolling(60).std() * np.sqrt(365 * 24)).iloc[300]
     assert t.notional == pytest.approx(10_000 * 0.2 / vol, rel=1e-9)
+
+
+# --- partial take-profit and excursion stats ------------------------------------------------
+
+def test_partial_profit_then_breakeven_stop():
+    # entry 100.1, stop 97.1 (unit risk 3): partial at 1R = 103.1, then stop moves to entry
+    rows = [(100, 103.5, 99.5, 103.2), (103, 103.4, 99.0, 99.5)]
+    _, r = bt(rows, {19: {"long_entry": True}}, target=None, partial_r=1.0, partial_frac=0.5)
+    t = r.trades.iloc[0]
+    entry = 100.0 * (1 + SLIP)
+    qty = 10_000 * 0.01 / 3.0
+    assert t.partial_price == pytest.approx(entry + 3.0) and t.partial_qty == pytest.approx(qty / 2)
+    assert t.exit_reason == "moved_stop" and t.stop == pytest.approx(entry)
+    exit_px = entry * (1 - SLIP)
+    gross = qty / 2 * 3.0 + qty / 2 * (exit_px - entry)
+    fees = qty * entry * TAKER + qty / 2 * (entry + 3.0) * MAKER + qty / 2 * exit_px * TAKER
+    assert t.pnl == pytest.approx(gross - fees)
+    assert t.qty == pytest.approx(qty)                          # reported size is the original
+    assert r.equity.iloc[-1] == pytest.approx(10_000 + t.pnl)
+
+
+def test_stop_on_the_same_candle_beats_the_partial():
+    _, r = bt([(100, 103.5, 96.5, 98)], {19: {"long_entry": True}}, target=None, partial_r=1.0)
+    t = r.trades.iloc[0]
+    assert t.exit_reason == "stop" and np.isnan(t.partial_price)
+
+
+def test_partial_skipped_when_target_comes_first():
+    _, r = bt([(100, 103.5, 99.5, 103)], {19: {"long_entry": True}}, target=AtrTarget(1.0), partial_r=1.0)
+    t = r.trades.iloc[0]
+    assert t.exit_reason == "target" and np.isnan(t.partial_price)
+
+
+def test_partial_frac_validated():
+    with pytest.raises(ValueError):
+        Risk(partial_frac=1.0)
+
+
+def test_excursion_stats():
+    rows = [(100, 102.5, 99.5, 102), (102, 102.2, 96.5, 97)]     # up to 102.5, then stopped
+    _, r = bt(rows, {19: {"long_entry": True}})
+    t = r.trades.iloc[0]
+    entry = 100.0 * (1 + SLIP)
+    assert t.best_price == pytest.approx(102.5)
+    assert t.mfe_r == pytest.approx((102.5 - entry) / 3.0)
+    assert t.mae_r == pytest.approx((96.5 - entry) / 3.0)
+    assert t.target_progress == pytest.approx((102.5 - entry) / 6.0)
