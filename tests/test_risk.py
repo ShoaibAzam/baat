@@ -286,3 +286,24 @@ def test_excursion_stats():
     assert t.mfe_r == pytest.approx((102.5 - entry) / 3.0)
     assert t.mae_r == pytest.approx((96.5 - entry) / 3.0)
     assert t.target_progress == pytest.approx((102.5 - entry) / 6.0)
+
+
+def test_risk_presets():
+    from baat.backtest import RISK_PRESETS, risk_preset
+    assert {"basic", "pattern", "pattern_managed", "pattern_partial", "trend_vol"} <= set(RISK_PRESETS)
+    m = risk_preset("pattern_managed")
+    assert m.breakeven_r == 1.0 and m.trail_atr == 3.0 and isinstance(m.stop_rule, LevelStop)
+    assert risk_preset("pattern", max_bars=96).max_bars == 96
+    assert RISK_PRESETS["pattern"].max_bars is None            # presets aren't modified
+    with pytest.raises(KeyError):
+        risk_preset("yolo")
+
+
+def test_trailing_waits_for_trail_after_r():
+    # entry 100.1, unit risk 3; first candle +0.6R only: a 1-ATR trail would tighten, trail_after_r=1 must not
+    rows = [(100, 101.9, 99.8, 101.8), (101.8, 101.9, 99.6, 99.8), FLAT]
+    _, early = bt(rows, {19: {"long_entry": True}}, target=None, trail_atr=1.0)
+    _, late = bt(rows, {19: {"long_entry": True}}, target=None, trail_atr=1.0, trail_after_r=1.0)
+    assert early.trades.iloc[0].exit_reason == "moved_stop"     # trailed up and got hit at ~99.6
+    assert late.trades.iloc[0].exit_reason == "end_of_data"     # stop stayed at 97.1
+    assert late.trades.iloc[0].stop == pytest.approx(100.0 * (1 + SLIP) - 3.0)

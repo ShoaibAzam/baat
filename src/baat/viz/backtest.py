@@ -18,8 +18,10 @@ def backtest_chart(
     """Three panels sharing the time axis.
 
     1. Price with every trade: entry marker (blue triangle up = long, orange
-       triangle down = short), a line to the exit coloured by result (green =
-       profit, red = loss), and faint stop/target lines while it was open.
+       triangle down = short), a dashed line to the exit coloured by result
+       (green = profit, red = loss; it only joins entry and exit, the candles
+       show the path), faint stop/target lines while it was open, and a gold
+       diamond at the exit time for the best price the trade reached.
     2. Account value over time, against buy-and-hold and the starting budget.
     3. Drawdown: how far the account is below its previous peak.
     """
@@ -54,10 +56,16 @@ def backtest_chart(
             fig.add_trace(go.Scatter(x=tx, y=ty, mode="lines", line=dict(color=PROFIT, width=0.8, dash="dot"),
                                      opacity=0.4, hoverinfo="skip", showlegend=False, legendgroup=label), row=1, col=1)
             fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", name=label, legendgroup=label,
-                                     line=dict(color=color, width=2), hoverinfo="skip"), row=1, col=1)
+                                     line=dict(color=color, width=1.5, dash="dash"), hoverinfo="skip"), row=1, col=1)
             fig.add_trace(go.Scatter(
                 x=sub["exit_time"], y=sub["exit_price"], mode="markers", legendgroup=label,
                 showlegend=False, marker=dict(symbol="circle", size=6, color=color), hoverinfo="skip",
+            ), row=1, col=1)
+        if "best_price" in tr:
+            fig.add_trace(go.Scatter(
+                x=tr["exit_time"], y=tr["best_price"], mode="markers", name="Best price reached",
+                marker=dict(symbol="diamond", size=6, color="#ffd54f"),
+                hovertext=[f"best {r_:+.2f}R" for r_ in tr["mfe_r"]], hoverinfo="text",
             ), row=1, col=1)
         hover = [
             f"<b>{t.side.title()}</b> {t.entry_time:%b %d %H:%M} at {t.entry_price:,.2f}<br>"
@@ -65,6 +73,7 @@ def backtest_chart(
             f"Stop {t.stop:,.2f}" + (f" / target {t.target:,.2f}" if pd.notna(t.target) else "") + "<br>"
             f"Exit ({t.exit_reason}) {t.exit_time:%b %d %H:%M} at {t.exit_price:,.2f}<br>"
             f"<b>P&L {t.pnl:+,.2f}</b> ({t.r:+.2f}R), fees {t.fees:,.2f}, funding {t.funding:,.2f}<br>"
+            f"Best price {t.best_price:,.2f} ({t.mfe_r:+.2f}R)<br>"
             f"Account after: {t.equity_after:,.2f}"
             for t in tr.itertuples()
         ]

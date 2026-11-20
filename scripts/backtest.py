@@ -18,6 +18,7 @@ Examples:
     python scripts/backtest.py                                    # EMA 9/21 cross, 1h, train
     python scripts/backtest.py --strategy sr_bounce_obv --param obv_bars=20
     python scripts/backtest.py --file strategies/example_sr_obv_rsi.py --show
+    python scripts/backtest.py --file strategies/example_mtf_confluence.py --tf 15m --risk-preset pattern_partial
     python scripts/backtest.py --list
     python scripts/backtest.py --strategy sr_bounce --tf 15m --filter strategies/filters/mtf_trend_momentum.py
     python scripts/backtest.py --param fast=20 --param slow=50 --tf 4h
@@ -35,8 +36,8 @@ from dataclasses import replace
 
 from baat.cli import setup_console
 from baat.backtest import (
-    PROFILES, STRATEGIES, Risk, buy_and_hold, parse_stop, parse_target, random_entry_benchmark,
-    run_backtest,
+    PROFILES, RISK_PRESETS, STRATEGIES, Risk, buy_and_hold, parse_stop, parse_target,
+    random_entry_benchmark, risk_preset, run_backtest,
 )
 from baat.data import load_ohlcv
 from baat.signals import LIBRARY
@@ -84,7 +85,11 @@ def main() -> None:
     p.add_argument("--budget", type=float, default=10_000)
     r = p.add_argument_group("risk (defaults: the strategy's own risk setup, else 1%% risk, "
                              "ATR 1.5 stop, ATR 3 target, market entry)")
+    r.add_argument("--risk-preset", choices=sorted(RISK_PRESETS),
+                   help="start from a named risk setup instead of the strategy's own")
     r.add_argument("--risk", type=float, help="fraction of equity risked per trade, e.g. 0.01")
+    r.add_argument("--partial-r", type=float, help="take part profit at this many R")
+    r.add_argument("--partial-frac", type=float, help="share closed at --partial-r (default 0.5)")
     r.add_argument("--entry", choices=["market", "limit"], help="limit = rest an order at the strategy's price")
     r.add_argument("--limit-bars", type=int, help="candles a limit order stays open")
     r.add_argument("--stop", help="atr:1.5 | level:0.25 (beyond the S/R level) | pct:0.02")
@@ -92,6 +97,7 @@ def main() -> None:
     r.add_argument("--stop-atr", type=float, help="shorthand for --stop atr:N")
     r.add_argument("--target-atr", help="shorthand for --target atr:N (or 'none')")
     r.add_argument("--trail-atr", type=float, help="trailing stop distance in ATR")
+    r.add_argument("--trail-after-r", type=float, help="start trailing only after this many R of profit")
     r.add_argument("--breakeven-r", type=float, help="move stop to entry after this many R of profit")
     r.add_argument("--max-bars", type=int, help="exit after this many candles")
     r.add_argument("--min-reward-r", type=float, help="skip trades with less reward than this many R")
@@ -124,12 +130,15 @@ def main() -> None:
         fns = runpy.run_path(str(args.filter))
         strategy = strategy.with_filters(long=fns.get("long_filter"), short=fns.get("short_filter"),
                                          name=f"{strategy.name}+{args.filter.stem}")
-    risk = getattr(strategy, "default_risk", None) or Risk()
+    risk = (risk_preset(args.risk_preset) if args.risk_preset
+            else getattr(strategy, "default_risk", None) or Risk())
     changes = {k: v for k, v in {
         "risk_per_trade": args.risk, "entry": args.entry, "limit_bars": args.limit_bars,
-        "trail_atr": args.trail_atr, "breakeven_r": args.breakeven_r, "max_bars": args.max_bars,
+        "trail_atr": args.trail_atr, "trail_after_r": args.trail_after_r,
+        "breakeven_r": args.breakeven_r, "max_bars": args.max_bars,
         "min_reward_r": args.min_reward_r, "max_daily_loss": args.daily_loss,
         "max_drawdown": args.max_dd, "max_leverage": args.max_leverage,
+        "partial_r": args.partial_r, "partial_frac": args.partial_frac,
     }.items() if v is not None}
     if args.stop or args.stop_atr is not None:
         changes["stop"] = parse_stop(args.stop or f"atr:{args.stop_atr}")

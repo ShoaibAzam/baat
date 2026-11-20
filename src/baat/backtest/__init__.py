@@ -13,7 +13,7 @@ candle reaches both.
 from .costs import BINANCE_SPOT, BINANCE_USDM, PROFILES, CostModel
 from .risk import (
     AtrStop, AtrTarget, LevelStop, LevelTarget, PercentStop, Risk, RMultipleTarget,
-    parse_stop, parse_target,
+    RISK_PRESETS, parse_stop, parse_target, risk_preset,
 )
 from .strategy import STRATEGIES, EmaCross, RandomEntries, Strategy
 from .engine import BacktestResult, run_backtest
@@ -22,7 +22,7 @@ from .metrics import buy_and_hold, compute_metrics, random_entry_benchmark
 __all__ = [
     "BINANCE_SPOT", "BINANCE_USDM", "PROFILES", "CostModel", "Risk",
     "AtrStop", "LevelStop", "PercentStop", "AtrTarget", "RMultipleTarget", "LevelTarget",
-    "parse_stop", "parse_target",
+    "parse_stop", "parse_target", "RISK_PRESETS", "risk_preset",
     "STRATEGIES", "EmaCross", "RandomEntries", "Strategy",
     "BacktestResult", "run_backtest",
     "buy_and_hold", "compute_metrics", "random_entry_benchmark",

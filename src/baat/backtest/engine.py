@@ -293,7 +293,10 @@ def run_backtest(
             d = pos["side"]
             if risk.max_bars is not None and i - pos["i"] + 1 >= risk.max_bars:
                 pos["time_exit"] = True
-            if risk.trail_atr is not None and not np.isnan(atr_v[i]):
+            unit_risk = abs(pos["entry"] - pos["initial_stop"])
+            best_so_far = (h[pos["i"]: i + 1].max() - pos["entry"]) if d > 0 else (pos["entry"] - l[pos["i"]: i + 1].min())
+            trailing_on = risk.trail_after_r is None or best_so_far >= risk.trail_after_r * unit_risk
+            if risk.trail_atr is not None and trailing_on and not np.isnan(atr_v[i]):
                 cand = c[i] - d * risk.trail_atr * atr_v[i]
                 pos["stop"] = max(pos["stop"], cand) if d > 0 else min(pos["stop"], cand)
             if pos["move_to_entry"]:

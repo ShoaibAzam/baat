@@ -21,7 +21,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from baat.cli import setup_console
-from baat.backtest import STRATEGIES, run_backtest
+from baat.backtest import RISK_PRESETS, STRATEGIES, risk_preset, run_backtest
 from baat.data import load_ohlcv, resample, timeframe_delta
 from baat.levels import zigzag
 from baat.patterns import PATTERNS, combine, detect
@@ -73,10 +73,20 @@ def trade_card(df, htf, htf_step, base_step, pats, t, before=60, after=30):
             fig.add_trace(go.Scatter(x=[t.entry_time, t.exit_time], y=[lvl, lvl], mode="lines", showlegend=False,
                                      line=dict(color=color, dash="dot", width=1.2)), row=1, col=2)
     color = HIT if t.pnl > 0 else MISS
+    # dashed: this only joins entry and exit; the candles show the path price took
     fig.add_trace(go.Scatter(x=[t.entry_time, t.exit_time], y=[t.entry_price, t.exit_price], mode="lines+markers",
-                             showlegend=False, line=dict(color=color, width=2.5),
+                             showlegend=False, line=dict(color=color, width=1.5, dash="dash"),
                              marker=dict(symbol=["triangle-up" if d > 0 else "triangle-down", "circle"], size=[12, 7])),
                   row=1, col=2)
+    seg = df.loc[t.entry_time: t.exit_time]
+    best_time = seg["high"].idxmax() if d > 0 else seg["low"].idxmin()
+    fig.add_trace(go.Scatter(x=[best_time], y=[t.best_price], mode="markers+text", showlegend=False,
+                             text=[f"best {t.mfe_r:+.1f}R"], textposition="top center" if d > 0 else "bottom center",
+                             textfont=dict(color="#ffd54f", size=11),
+                             marker=dict(symbol="diamond", size=9, color="#ffd54f")), row=1, col=2)
+    if pd.notna(getattr(t, "partial_price", float("nan"))):
+        fig.add_trace(go.Scatter(x=[t.entry_time, t.exit_time], y=[t.partial_price] * 2, mode="lines",
+                                 showlegend=False, line=dict(color="#4dd0e1", dash="dot", width=1)), row=1, col=2)
     fig.update_layout(template="plotly_dark", height=340, margin=dict(l=40, r=10, t=30, b=25), showlegend=False)
     fig.update_xaxes(rangeslider_visible=False)
     return fig, label
@@ -93,6 +103,7 @@ def main() -> None:
     p.add_argument("--tf", default="15m")
     p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
     p.add_argument("--direction", default="both", choices=["both", "long", "short"])
+    p.add_argument("--risk-preset", choices=sorted(RISK_PRESETS), help="override the strategy's risk setup")
     p.add_argument("--context-tf", help="context timeframe (default: the strategy's setup_tf, else 4h)")
     p.add_argument("--pattern", help="pattern families to show for context, comma-separated "
                                      f"({', '.join(PATTERNS)})")
@@ -110,7 +121,7 @@ def main() -> None:
     params = getattr(strat, "params", {}) or {}
     ctx_tf = args.context_tf or params.get("setup_tf", "4h")
     family = args.pattern or params.get("setup_family", "flag")
-    risk = getattr(strat, "default_risk", None)
+    risk = risk_preset(args.risk_preset) if args.risk_preset else getattr(strat, "default_risk", None)
     res = run_backtest(df, strat, **({"risk": risk} if risk else {}), direction=args.direction,
                        start=df.index[min(500, len(df) - 1)])
     htf = resample(df, ctx_tf)
@@ -120,15 +131,21 @@ def main() -> None:
     cards = []
     for t in res.trades.head(args.max).itertuples():
         fig, label = trade_card(df, htf, step, base_step, pats, t)
+        progress = (f", reached {t.target_progress:.0%} of the way to target"
+                    if pd.notna(t.target_progress) else "")
+        partial = f" · took part profit at {t.partial_price:,.2f}" if pd.notna(t.partial_price) else ""
         cap = (f"<b>{t.side}</b> {t.entry_time:%Y-%m-%d %H:%M} at {t.entry_price:,.2f} → {t.exit_reason} "
-               f"{t.exit_time:%m-%d %H:%M} at {t.exit_price:,.2f} · <b>{t.r:+.2f}R</b><br>"
+               f"{t.exit_time:%m-%d %H:%M} at {t.exit_price:,.2f} · <b>{t.r:+.2f}R</b>{partial}<br>"
+               f"best price {t.best_price:,.2f} ({t.mfe_r:+.2f}R{progress}) · held {t.bars} candles<br>"
                f"context ({ctx_tf}): {label}")
         cards.append((f"trade-{t.Index}-{t.entry_time:%Y%m%d%H%M}", fig, cap))
     m = res.metrics
     title = f"{strat.name} trades, {args.symbol} {args.tf} (context {ctx_tf})"
     page = build_gallery(title, {f"Trades ({len(cards)} of {m['trades']})": cards},
                          intro=(f"Left: {ctx_tf} with the latest {family} pattern known before the entry (star = entry). "
-                                f"Right: {args.tf} trade, red/green dotted = stop/target. "
+                                f"Right: {args.tf} trade, red/green dotted = stop/target, dashed line joins "
+                                f"entry and exit (candles show the path), gold diamond = best price reached, "
+                                f"cyan dotted = partial profit. "
                                 f"Result: {m['total_return']:+.1%}, {m['trades']} trades."),
                          card_width=900)
     out = args.out or Path("output") / f"trades-{strat.name.replace('@', '_').replace('+', '_')}-{args.tf}.html"

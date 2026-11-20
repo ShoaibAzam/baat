@@ -11,11 +11,12 @@ The idea (longs; shorts mirror it):
 and require the setup + trigger, plus at least 2 of the 3 confirmations.
 
 Higher-timeframe values only appear once their candle has closed, so there is
-no look-ahead. Stops and targets come from the 4h pattern.
+no look-ahead. Stops and targets come from the 4h pattern; the trade is then
+managed (stop to entry at +1R, trailing at 3 ATR).
 Change any line; anything in `baat.indicators` can be used through ind(...).
 """
 
-from baat.backtest import LevelStop, LevelTarget, Risk
+from baat.backtest import risk_preset
 from baat.signals import (
     RuleStrategy, at_least, close, high, ind, low, pattern_level, pattern_signal, price,
 )
@@ -52,5 +53,7 @@ strategy = RuleStrategy(
     long_target_level=level("long_target"),
     short_target_level=level("short_target"),
     name="example_mtf_confluence",
-    default_risk=Risk(stop=LevelStop(0.1), target=LevelTarget(0.0), min_reward_r=1.0),
+    # pattern levels, then stop to entry at +1R and trail at 3 ATR; compare with
+    # --risk-preset pattern (no management) or pattern_partial (take half at +1R)
+    default_risk=risk_preset("pattern_managed"),
 )

@@ -138,3 +138,37 @@ def pattern_level(family: str, which: str, k_atr: float = 3.0, only: str = "",
                   tf: str | None = None) -> Feature:
     """The pattern's stop or target level on its trigger candle: which = long_stop, long_target, ..."""
     return ind("pattern_signals", column=which, tf=tf, family=family, k_atr=k_atr, only=only)
+
+
+# --- room to the next level (optional confluence) --------------------------------------
+
+def room_to_resistance(min_atr: float = 3.0, tf: str | None = None, top: int = 5,
+                       lookback: int = 720) -> Condition:
+    """At least ``min_atr`` ATR between the close and the nearest S/R level above it.
+
+    Use as a confluence check for longs ("is there room to run before the
+    next resistance?"), e.g. with daily levels: ``room_to_resistance(4, tf="1d", lookback=120)``.
+    ATR and levels are measured on ``tf``. True when there is no level above
+    (nothing in the way).
+    """
+    res = ind("sr_nearest", column="sr_resistance", tf=tf, top=top, lookback=lookback)
+    a = ind("atr", tf=tf)
+    room = (res - price("close", tf=tf)) / a
+
+    def fn(c):
+        r = room.evaluate(c)
+        return r.isna() | (r >= min_atr)
+    return Condition(fn, f"room_to_resistance >= {min_atr:g} ATR" + (f"@{tf}" if tf else ""))
+
+
+def room_to_support(min_atr: float = 3.0, tf: str | None = None, top: int = 5,
+                    lookback: int = 720) -> Condition:
+    """At least ``min_atr`` ATR between the close and the nearest S/R level below it (for shorts)."""
+    sup = ind("sr_nearest", column="sr_support", tf=tf, top=top, lookback=lookback)
+    a = ind("atr", tf=tf)
+    room = (price("close", tf=tf) - sup) / a
+
+    def fn(c):
+        r = room.evaluate(c)
+        return r.isna() | (r >= min_atr)
+    return Condition(fn, f"room_to_support >= {min_atr:g} ATR" + (f"@{tf}" if tf else ""))

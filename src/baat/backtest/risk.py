@@ -27,7 +27,7 @@ Any strategy can be run with any ``Risk``. The old keyword form
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .costs import CostModel
 
@@ -145,6 +145,7 @@ class Risk:
     entry: str = "market"                 # "market" or "limit"
     limit_bars: int = 3                   # candles a limit order stays open
     trail_atr: float | None = None        # trailing stop distance in ATR, updated at each close
+    trail_after_r: float | None = None    # only start trailing once the trade has been this many R in profit
     breakeven_r: float | None = None      # move stop to entry once the trade is this many R in profit
     max_bars: int | None = None           # close at the next open after this many candles
     min_reward_r: float | None = None     # skip trades whose target is closer than this many R
@@ -223,6 +224,8 @@ class Risk:
         if self.partial_r is not None:
             parts.append(f"take {self.partial_frac:.0%} at {self.partial_r:g}R"
                          + (" then breakeven" if self.partial_breakeven else ""))
+        if self.trail_atr is not None and self.trail_after_r is not None:
+            parts.append(f"trailing starts at {self.trail_after_r:g}R")
         for name, label in [("trail_atr", "trail {:g} ATR"), ("breakeven_r", "breakeven at {:g}R"),
                             ("max_bars", "max {} bars"), ("min_reward_r", "min reward {:g}R"),
                             ("max_daily_loss", "daily loss limit {:.0%}"),
@@ -258,3 +261,28 @@ def parse_target(spec: str):
     if kind == "level":
         return LevelTarget(float(val or 0.1))
     raise ValueError(f"Unknown target {spec!r}; use atr:N, r:N, level[:N] or none")
+
+
+# --- presets: named risk setups to combine with any strategy -------------------------------
+
+PATTERN = Risk(stop=LevelStop(0.1), target=LevelTarget(0.0), min_reward_r=1.0)
+
+RISK_PRESETS = {
+    # ATR stop and target, 1% per trade
+    "basic": Risk(),
+    # pattern levels: stop just beyond the invalidation level, target at the measured move
+    "pattern": PATTERN,
+    # ... plus: stop to entry at +1R, and only then trail at 3 ATR
+    "pattern_managed": replace(PATTERN, breakeven_r=1.0, trail_atr=3.0, trail_after_r=1.0),
+    # ... plus: take half at +1R (stop to entry for the rest), then trail the rest at 3 ATR
+    "pattern_partial": replace(PATTERN, partial_r=1.0, partial_frac=0.5, trail_atr=3.0, trail_after_r=1.0),
+    # trend following: size for 25%/yr volatility, wide 3 ATR stop, no target
+    "trend_vol": Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None, max_leverage=2.0),
+}
+
+
+def risk_preset(name: str, **changes) -> Risk:
+    """A named preset, optionally with some fields changed: ``risk_preset("pattern", max_bars=96)``."""
+    if name not in RISK_PRESETS:
+        raise KeyError(f"Unknown risk preset {name!r}; presets: {sorted(RISK_PRESETS)}")
+    return replace(RISK_PRESETS[name], **changes)

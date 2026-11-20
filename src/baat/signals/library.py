@@ -206,7 +206,9 @@ def ema_trend_filtered(length: int = 50, slope_bars: int = 10, squeeze: str = "n
     return base
 
 
-PATTERN_RISK = Risk(stop=LevelStop(0.1), target=LevelTarget(0.0), min_reward_r=1.0, max_leverage=3.0)
+from ..backtest.risk import RISK_PRESETS
+
+PATTERN_RISK = RISK_PRESETS["pattern"]
 
 
 def pattern_breakout(family: str = "converging", k_atr: float = 3.0, only: str = "") -> RuleStrategy:

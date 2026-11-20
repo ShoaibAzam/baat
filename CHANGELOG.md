@@ -20,6 +20,54 @@ Tags used below:
 
 ---
 
+## 2026-11-20: Trade management building blocks, flag stop fix, clearer trade charts
+
+From the owner's review of a losing 4h bull-flag trade (2025-07-13). It went
++1.8R, about two-thirds of the way to its target, then reversed and hit the
+stop 12-19 days later.
+
+### Fixed
+- **Flag stops used the pole's top candle.** Its long wick (113,271 in the
+  example) set a far-too-wide stop. The stop is now the consolidation's own
+  low (115,222). The regression test uses the owner's example.
+
+### Added
+- **Partial take-profit** (`partial_r`, `partial_frac`, `partial_breakeven`):
+  - close part of the position at N R with a limit order (maker fee);
+  - then stop to entry from the next candle;
+  - if one candle reaches both, the stop wins.
+- **`trail_after_r`:** start trailing only once the trade has been N R in
+  profit.
+  - Without it, a 3-ATR trail on 15m candles closed the example after 3
+    hours at +0.09R, because 15m ATR is tiny next to a 4h setup.
+- **Risk presets:** `basic`, `pattern`, `pattern_managed`,
+  `pattern_partial`, `trend_vol`. Use `risk_preset(name, **changes)` in
+  code, or `--risk-preset` in `backtest.py` and `trade_gallery.py`. The
+  example MTF strategy now defaults to `pattern_managed`.
+- **Per-trade excursion stats:** `best_price`, `mfe_r`, `mae_r`,
+  `target_progress`.
+- **Clearer trade charts:**
+  - the entry-to-exit line is dashed (it isn't the price path);
+  - a gold diamond marks the best price reached ("best +1.8R");
+  - partial-profit levels are shown;
+  - captions say how far towards the target the trade got and how long it
+    was held.
+- **Optional confluence conditions** `room_to_resistance()` /
+  `room_to_support()`: at least N ATR to the next S/R level, on any
+  timeframe. They aren't used by any default.
+
+### The example trade under each preset (same entry, 2025-07-13 11:30)
+| Preset | Exit | Result |
+|---|---|---|
+| `pattern` | stop, Jul 25 | -1.19R |
+| `pattern_managed` | moved stop, Jul 14 at 121,511 | +1.14R |
+| `pattern_partial` | half at 120,955, rest at 121,511 on Jul 14 | +1.05R |
+
+That's one trade (the example strategy makes 5 in total), so this shows
+the building blocks work, not that management improves results.
+
+---
+
 ## 2026-11-20: Fix crashes on Windows (text encoding)
 
 - The pattern and trade galleries crashed on Windows with `UnicodeEncodeError:

@@ -98,3 +98,21 @@ def test_or_else_fills_gaps():
     b = Feature(lambda c: pd.Series([9.0, 2.0, np.nan, 9.0], index=idx), "b")
     out = a.or_else(b).evaluate(FeatureCache(df))
     assert list(out.fillna(-1)) == [1.0, 2.0, -1.0, 4.0]
+
+
+def test_room_to_resistance(m15):
+    from baat.signals import room_to_resistance, room_to_support
+    c = FeatureCache(m15)
+    near = compute(m15, "sr_nearest", lookback=500)
+    a = compute(m15, "atr").iloc[:, 0]
+    room = (near["sr_resistance"] - m15["close"]) / a
+    got = room_to_resistance(2.0, lookback=500).evaluate(c)
+    assert got.equals(room.isna() | (room >= 2.0))
+    assert 0 < got.mean() < 1
+    # higher-timeframe version has no look-ahead
+    pos = 3000
+    scrambled = m15.copy()
+    scrambled.iloc[pos + 1:, :4] = scrambled.iloc[pos + 1:, :4].to_numpy()[::-1]
+    f = lambda: room_to_support(2.0, tf="1h", lookback=200)
+    pd.testing.assert_series_equal(f().evaluate(FeatureCache(m15)).iloc[: pos + 1],
+                                   f().evaluate(FeatureCache(scrambled)).iloc[: pos + 1])

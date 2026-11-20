@@ -316,6 +316,7 @@ Building blocks:
 | Direction | `obv.rising(10)`, `rsi.falling(3)`, `fast.crosses_above(slow)` |
 | Timing | `cond.within(3)` (true on any of the last 3 candles), `x.shift(n)` (n candles ago) |
 | Compression | `bb_squeeze(0.2)`, `narrow_range(7)`, `inside_bar()`, `low_volatility(0.8)`, `compression("nr7")` |
+| Room to run | `room_to_resistance(4, tf="1d", lookback=120)`, `room_to_support(...)`: at least N ATR to the next S/R level |
 | S/R | `touched_support()`, `touched_resistance()`, `broke_resistance(buffer_atr=0.25)`, `broke_support()`, `near_support(atr_mult=0.5)` |
 
 Rules can't look into the future: `shift` refuses negative values, and
@@ -419,7 +420,8 @@ run with any risk setup.
 | Entry | `"market"` (next open) or `"limit"`: an order resting at the strategy's price (e.g. the support level) for `limit_bars` candles | `--entry limit --limit-bars 3` |
 | Stop | `AtrStop(1.5)`, `LevelStop(0.25)` (just beyond the S/R level), `PercentStop(0.02)` | `--stop level:0.25` |
 | Target | `AtrTarget(3)`, `RMultipleTarget(2)` (2x the risk), `LevelTarget()` (just before the next level), `None` | `--target r:2` |
-| Trailing stop | `trail_atr`: follows the close at N ATR, never moves back | `--trail-atr 2` |
+| Trailing stop | `trail_atr`: follows the close at N ATR, never moves back; `trail_after_r`: only once the trade has been N R in profit | `--trail-atr 3 --trail-after-r 1` |
+| Partial profit | `partial_r`: close `partial_frac` of the position at N R (limit order), then stop to entry for the rest | `--partial-r 1 --partial-frac 0.5` |
 | Breakeven | `breakeven_r`: stop moves to the entry once the trade is N R in profit | `--breakeven-r 1` |
 | Time exit | `max_bars`: close after N candles | `--max-bars 48` |
 | Reward filter | `min_reward_r`: skip trades whose target is under N R away | `--min-reward-r 1.5` |
@@ -431,6 +433,22 @@ from baat.backtest import Risk, LevelStop, LevelTarget
 risk = Risk(risk_per_trade=0.01, entry="limit", stop=LevelStop(0.5), target=LevelTarget(),
             min_reward_r=1.5, trail_atr=2.0, max_daily_loss=0.03, max_drawdown=0.2)
 ```
+
+**Risk presets** are named setups you can attach to any strategy
+(`--risk-preset NAME`, or `risk_preset("pattern_managed", max_bars=96)` in
+code):
+
+| Preset | What it does |
+|---|---|
+| `basic` | 1% per trade, ATR 1.5 stop, ATR 3 target |
+| `pattern` | stop just beyond the pattern's invalidation level, target at its measured move, skip trades under 1R |
+| `pattern_managed` | `pattern`, plus stop to entry at +1R and then trail at 3 ATR |
+| `pattern_partial` | `pattern`, plus take half at +1R (stop to entry for the rest), then trail at 3 ATR |
+| `trend_vol` | volatility-targeted size (25%/yr), 3 ATR stop, no target |
+
+Each trade also records `best_price`, `mfe_r` / `mae_r` (furthest in and
+against its favour, in R) and `target_progress` (share of the way to the
+target it reached).
 
 Fill rules, cautious by design:
 - **Limit orders** fill at their price (or a better open), with the maker fee
