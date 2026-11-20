@@ -289,3 +289,119 @@ def _fib(df, k_atr):
     from ..levels import fib_levels   # imported here to avoid a circular import
 
     return fib_levels(df, k_atr=k_atr)
+
+
+# --- order flow ------------------------------------------------------------------------
+
+@register("cvd", "Cumulative volume delta from taker volume (buys minus sells); length>0 = rolling sum",
+          length=0)
+def _cvd(df, length):
+    if "taker_buy_base" not in df.columns:
+        raise ValueError("cvd needs the taker_buy_base column")
+    delta = 2 * df["taker_buy_base"] - df["volume"]
+    cvd = delta.cumsum() if not length else delta.rolling(length).sum()
+    return pd.DataFrame({"cvd": cvd, "delta": delta})
+
+
+@register("absorption", "Heavy volume on a small range (someone absorbing aggressive orders): 1/0",
+          length=50, vol_z=2.0, range_z=-0.5)
+def _absorption(df, length, vol_z, range_z):
+    v = df["volume"]
+    rng = (df["high"] - df["low"]) / core.atr(df)
+    zv = (v - v.rolling(length).mean()) / v.rolling(length).std()
+    zr = (rng - rng.rolling(length).mean()) / rng.rolling(length).std()
+    flag = ((zv >= vol_z) & (zr <= range_z)).astype(float).where(zv.notna() & zr.notna())
+    return flag.rename("absorption")
+
+
+# --- market structure and divergences --------------------------------------------------
+
+@register("structure", "Market structure from confirmed swings: trend state, break of structure, change of character",
+          k_atr=3.0)
+def _structure(df, k_atr):
+    """trend: +1 higher highs and higher lows, -1 lower highs and lower lows, 0 mixed.
+    bos_up / bos_down: close breaks the last swing high (low) in the direction of the trend.
+    choch_up / choch_down: close breaks the last swing high (low) against a down (up) trend."""
+    import numpy as np
+
+    from ..levels import zigzag
+
+    s = zigzag(df, k_atr=k_atr)
+    n, c = len(df), df["close"].to_numpy(float)
+    trend = np.full(n, np.nan)
+    last_hi, last_lo = np.full(n, np.nan), np.full(n, np.nan)
+    highs, lows = [], []
+    conf = s["confirmed_index"].to_numpy(int)
+    j = 0
+    state, lh, ll = np.nan, np.nan, np.nan
+    for t in range(n):
+        while j < len(s) and conf[j] <= t:
+            (highs if s.iloc[j]["type"] == "high" else lows).append(float(s.iloc[j]["price"]))
+            if len(highs) >= 2 and len(lows) >= 2:
+                hh, hl = highs[-1] > highs[-2], lows[-1] > lows[-2]
+                state = 1.0 if hh and hl else -1.0 if (not hh and not hl) else 0.0
+            lh = highs[-1] if highs else np.nan
+            ll = lows[-1] if lows else np.nan
+            j += 1
+        trend[t], last_hi[t], last_lo[t] = state, lh, ll
+    prev_c = np.r_[np.nan, c[:-1]]
+    up = (c > last_hi) & (prev_c <= last_hi)
+    dn = (c < last_lo) & (prev_c >= last_lo)
+    return pd.DataFrame({
+        "trend": trend, "last_swing_high": last_hi, "last_swing_low": last_lo,
+        "bos_up": (up & (trend >= 0)).astype(float), "bos_down": (dn & (trend <= 0)).astype(float),
+        "choch_up": (up & (trend < 0)).astype(float), "choch_down": (dn & (trend > 0)).astype(float),
+    }, index=df.index)
+
+
+@register("divergence", "Regular divergence at confirmed swings: price makes a new extreme, the source doesn't",
+          source="rsi", k_atr=3.0)
+def _divergence(df, source, k_atr):
+    """bear_div = 1 on the candle confirming a swing high that is higher than the previous swing high
+    while ``source`` (rsi, macd, obv or cvd) was lower; bull_div mirrors it at swing lows."""
+    import numpy as np
+
+    from ..levels import zigzag
+
+    src = {"rsi": lambda: core.rsi(df["close"], 14), "macd": lambda: core.macd(df["close"])["macd"],
+           "obv": lambda: core.obv(df), "cvd": lambda: _cvd(df, 0)["cvd"]}
+    if source not in src:
+        raise ValueError(f"divergence source must be one of {list(src)}")
+    x = src[source]().to_numpy(float)
+    s = zigzag(df, k_atr=k_atr)
+    n = len(df)
+    bear, bull = np.zeros(n), np.zeros(n)
+    for kind, out, sign in (("high", bear, 1), ("low", bull, -1)):
+        sw = s[s["type"] == kind]
+        for a, b in zip(sw.iloc[:-1].itertuples(), sw.iloc[1:].itertuples()):
+            pa, pb = x[int(a.index)], x[int(b.index)]
+            if np.isfinite(pa) and np.isfinite(pb) and sign * (b.price - a.price) > 0 and sign * (pb - pa) < 0:
+                out[int(b.confirmed_index)] = 1.0
+    return pd.DataFrame({"bear_div": bear, "bull_div": bull}, index=df.index)
+
+
+# --- regime ------------------------------------------------------------------------------
+
+@register("choppiness", "Choppiness index (high = ranging, low = trending), 0-100", length=14)
+def _choppiness(df, length):
+    import numpy as np
+
+    tr_sum = core.true_range(df).rolling(length).sum()
+    span = df["high"].rolling(length).max() - df["low"].rolling(length).min()
+    return (100 * np.log10(tr_sum / span) / np.log10(length)).rename(f"chop_{length}")
+
+
+@register("efficiency_ratio", "Kaufman efficiency ratio: net move / path length (1 = straight trend, 0 = noise)",
+          length=20)
+def _efficiency_ratio(df, length):
+    c = df["close"]
+    return ((c - c.shift(length)).abs() / c.diff().abs().rolling(length).sum()).rename(f"er_{length}")
+
+
+@register("vol_percentile", "Where recent realised volatility ranks among the last N candles (0-1)",
+          length=24, lookback=500)
+def _vol_percentile(df, length, lookback):
+    import numpy as np
+
+    vol = np.log(df["close"]).diff().rolling(length).std()
+    return vol.rolling(lookback).rank(pct=True).rename("vol_percentile")

@@ -98,6 +98,7 @@ def main() -> None:
     r.add_argument("--target-atr", help="shorthand for --target atr:N (or 'none')")
     r.add_argument("--trail-atr", type=float, help="trailing stop distance in ATR")
     r.add_argument("--trail-after-r", type=float, help="start trailing only after this many R of profit")
+    r.add_argument("--trail-mode", choices=["close", "chandelier", "supertrend"], help="what the trail follows")
     r.add_argument("--breakeven-r", type=float, help="move stop to entry after this many R of profit")
     r.add_argument("--max-bars", type=int, help="exit after this many candles")
     r.add_argument("--min-reward-r", type=float, help="skip trades with less reward than this many R")
@@ -134,7 +135,7 @@ def main() -> None:
             else getattr(strategy, "default_risk", None) or Risk())
     changes = {k: v for k, v in {
         "risk_per_trade": args.risk, "entry": args.entry, "limit_bars": args.limit_bars,
-        "trail_atr": args.trail_atr, "trail_after_r": args.trail_after_r,
+        "trail_atr": args.trail_atr, "trail_after_r": args.trail_after_r, "trail_mode": args.trail_mode,
         "breakeven_r": args.breakeven_r, "max_bars": args.max_bars,
         "min_reward_r": args.min_reward_r, "max_daily_loss": args.daily_loss,
         "max_drawdown": args.max_dd, "max_leverage": args.max_leverage,

@@ -334,7 +334,13 @@ def run_backtest(
             best_so_far = (h[pos["i"]: i + 1].max() - pos["entry"]) if d > 0 else (pos["entry"] - l[pos["i"]: i + 1].min())
             trailing_on = risk.trail_after_r is None or best_so_far >= risk.trail_after_r * unit_risk
             if risk.trail_atr is not None and trailing_on and not np.isnan(atr_v[i]):
-                cand = c[i] - d * risk.trail_atr * atr_v[i]
+                if risk.trail_mode == "chandelier":       # from the best price since entry
+                    ref = h[pos["i"]: i + 1].max() if d > 0 else l[pos["i"]: i + 1].min()
+                elif risk.trail_mode == "supertrend":     # from the candle's mid-price
+                    ref = (h[i] + l[i]) / 2
+                else:
+                    ref = c[i]
+                cand = ref - d * risk.trail_atr * atr_v[i]
                 pos["stop"] = max(pos["stop"], cand) if d > 0 else min(pos["stop"], cand)
             if pos["move_to_entry"]:
                 pos["stop"] = max(pos["stop"], pos["entry"]) if d > 0 else min(pos["stop"], pos["entry"])

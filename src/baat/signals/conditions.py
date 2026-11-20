@@ -198,3 +198,49 @@ def in_fib_zone(lo: float = 0.5, hi: float = 0.618, side: str = "long", k_atr: f
 def fib_target(kind: str = "proj", ratio: float = 1.0, k_atr: float = 3.0, tf: str | None = None) -> Feature:
     """A Fibonacci target price: kind 'proj' (from the pullback low/high) or 'ext' (from A)."""
     return fib(f"{kind}_{int(ratio * 1000)}", k_atr, tf)
+
+
+# --- order flow, structure, divergence, regime ------------------------------------------
+
+def cvd_rising(n: int = 10, tf: str | None = None) -> Condition:
+    """Cumulative volume delta higher than ``n`` candles ago (aggressive buyers in control)."""
+    return ind("cvd", column="cvd", tf=tf).rising(n)
+
+
+def cvd_falling(n: int = 10, tf: str | None = None) -> Condition:
+    return ind("cvd", column="cvd", tf=tf).falling(n)
+
+
+def absorption(within: int = 1, tf: str | None = None) -> Condition:
+    """Heavy volume on a small-range candle in the last ``within`` candles."""
+    return (ind("absorption", tf=tf) > 0.5).within(within)
+
+
+def structure_trend(side: str = "long", k_atr: float = 3.0, tf: str | None = None) -> Condition:
+    """Swing structure agrees: higher highs and lows (long) or lower highs and lows (short)."""
+    t = ind("structure", column="trend", k_atr=k_atr, tf=tf)
+    return t > 0.5 if side == "long" else t < -0.5
+
+
+def structure_break(kind: str = "bos", side: str = "long", k_atr: float = 3.0, tf: str | None = None,
+                    within: int = 1) -> Condition:
+    """Break of structure (``kind='bos'``, with the trend) or change of character (``'choch'``, against it)."""
+    col = f"{kind}_{'up' if side == 'long' else 'down'}"
+    return (ind("structure", column=col, k_atr=k_atr, tf=tf) > 0.5).within(within)
+
+
+def divergence(source: str = "rsi", side: str = "long", k_atr: float = 3.0, tf: str | None = None,
+               within: int = 12) -> Condition:
+    """Bullish (long) or bearish (short) regular divergence of ``source`` in the last ``within`` candles."""
+    col = "bull_div" if side == "long" else "bear_div"
+    return (ind("divergence", column=col, source=source, k_atr=k_atr, tf=tf) > 0.5).within(within)
+
+
+def trending(min_er: float = 0.3, length: int = 20, tf: str | None = None) -> Condition:
+    """Efficiency ratio at least ``min_er``: price is moving in a fairly straight line."""
+    return ind("efficiency_ratio", length=length, tf=tf) >= min_er
+
+
+def ranging(min_chop: float = 61.8, length: int = 14, tf: str | None = None) -> Condition:
+    """Choppiness index at least ``min_chop``: a sideways, overlapping market."""
+    return ind("choppiness", length=length, tf=tf) >= min_chop

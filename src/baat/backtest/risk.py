@@ -152,6 +152,8 @@ class Risk:
     limit_bars: int = 3                   # candles a limit order stays open
     trail_atr: float | None = None        # trailing stop distance in ATR, updated at each close
     trail_after_r: float | None = None    # only start trailing once the trade has been this many R in profit
+    trail_mode: str = "close"             # "close": close - N ATR; "chandelier": best price since entry - N ATR;
+                                          # "supertrend": mid-price (high+low)/2 - N ATR
     breakeven_r: float | None = None      # move stop to entry once the trade is this many R in profit
     max_bars: int | None = None           # close at the next open after this many candles
     min_reward_r: float | None = None     # skip trades whose target is closer than this many R
@@ -169,6 +171,8 @@ class Risk:
     def __post_init__(self):
         if self.entry not in ("market", "limit"):
             raise ValueError("entry must be 'market' or 'limit'")
+        if self.trail_mode not in ("close", "chandelier", "supertrend"):
+            raise ValueError("trail_mode must be 'close', 'chandelier' or 'supertrend'")
         if self.sizing not in ("risk", "vol_target"):
             raise ValueError("sizing must be 'risk' or 'vol_target'")
         if not 0 < self.partial_frac < 1:
@@ -241,6 +245,8 @@ class Risk:
         if self.take_profits:
             parts.append("take profits " + ", ".join(f"{f:.0%} at {src}" for src, f in self.take_profits)
                          + (" (breakeven after the first)" if self.ladder_breakeven else ""))
+        if self.trail_atr is not None and self.trail_mode != "close":
+            parts.append(f"{self.trail_mode} trail")
         if self.trail_atr is not None and self.trail_after_r is not None:
             parts.append(f"trailing starts at {self.trail_after_r:g}R")
         for name, label in [("trail_atr", "trail {:g} ATR"), ("breakeven_r", "breakeven at {:g}R"),
