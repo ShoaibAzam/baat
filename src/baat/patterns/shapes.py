@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from ..levels import zigzag
-from .detectors import _finish, mirror_df, mirror_swings, unmirror
+from .detectors import _finish, combine, mirror_df, mirror_swings, unmirror
 
 
 def dedupe_overlaps(out: pd.DataFrame, gap: int = 10) -> pd.DataFrame:
@@ -133,7 +133,7 @@ def cup_and_handle(df: pd.DataFrame, swings: pd.DataFrame, rim_tol_atr: float = 
     bull = _cups_bullish(df, swings, *args)
     bear = unmirror(_cups_bullish(mirror_df(df), mirror_swings(swings), *args),
                     {"cup and handle": "inverted cup and handle"})
-    return pd.concat([bull, bear], ignore_index=True).sort_values("signal_pos", kind="stable").reset_index(drop=True)
+    return combine([bull, bear])
 
 
 # --- flags and pennants ------------------------------------------------------------------
@@ -202,7 +202,7 @@ def flags(df: pd.DataFrame, swings: pd.DataFrame, pole_atr: float = 4.0, pole_ma
     bull = dedupe_overlaps(_flags_bullish(df, swings, *args))
     bear = unmirror(dedupe_overlaps(_flags_bullish(mirror_df(df), mirror_swings(swings), *args)),
                     {"bull flag": "bear flag", "bull pennant": "bear pennant"})
-    return pd.concat([bull, bear], ignore_index=True).sort_values("signal_pos", kind="stable").reset_index(drop=True)
+    return combine([bull, bear])
 
 
 # --- wedges and triangles ---------------------------------------------------------------

@@ -24,7 +24,7 @@ from baat.cli import setup_console
 from baat.backtest import STRATEGIES, run_backtest
 from baat.data import load_ohlcv, resample, timeframe_delta
 from baat.levels import zigzag
-from baat.patterns import PATTERNS, detect
+from baat.patterns import PATTERNS, combine, detect
 from baat.signals import LIBRARY
 from baat.viz import build_gallery, pattern_snapshot
 
@@ -115,8 +115,7 @@ def main() -> None:
                        start=df.index[min(500, len(df) - 1)])
     htf = resample(df, ctx_tf)
     swings = zigzag(htf, k_atr=args.k_atr)
-    pats = pd.concat([detect(htf, fam.strip(), swings=swings) for fam in family.split(",")], ignore_index=True)
-    pats = pats.sort_values("signal_pos", kind="stable").reset_index(drop=True)
+    pats = combine([detect(htf, fam.strip(), swings=swings) for fam in family.split(",")])
     step, base_step = timeframe_delta(ctx_tf), timeframe_delta(args.tf)
     cards = []
     for t in res.trades.head(args.max).itertuples():

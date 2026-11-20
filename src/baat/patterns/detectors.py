@@ -183,6 +183,18 @@ def unmirror(out: pd.DataFrame, rename: dict) -> pd.DataFrame:
     return o
 
 
+def combine(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Stack detection tables in time order, skipping empty ones.
+
+    (pandas warns when empty tables are concatenated with full ones.)
+    """
+    full = [f for f in frames if len(f)]
+    if not full:
+        return frames[0].iloc[0:0] if frames else pd.DataFrame(columns=PATTERN_COLUMNS)
+    out = full[0] if len(full) == 1 else pd.concat(full, ignore_index=True)
+    return out.sort_values("signal_pos", kind="stable").reset_index(drop=True)
+
+
 def _finish(df, rows):
     for r in rows:
         r.setdefault("curve", None)

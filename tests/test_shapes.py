@@ -120,3 +120,25 @@ def test_rectangle_and_failed_break():
     assert "rectangle (after failed break)" in names
     later = with_failed[with_failed["pattern"] == "rectangle (after failed break)"].iloc[0]
     assert later.direction == 1 and later.signal_pos > plain.iloc[0].signal_pos
+
+
+@pytest.mark.parametrize("family", ["double", "head_shoulders", "spring", "cup_handle", "flag", "converging",
+                                    "rectangle"])
+def test_detectors_raise_no_warnings(family):
+    """Pandas FutureWarnings (e.g. concatenating empty tables) must not leak to users."""
+    import warnings
+    df = make_candles(n=2000, freq="15min", seed=12)
+    df["taker_buy_base"] = df["volume"] * 0.55
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        detect(df, family, k_atr=2.0)
+        detect(df.iloc[:300], family, k_atr=5.0)        # few or no detections: empty sides
+
+
+def test_combine_handles_empty_tables():
+    from baat.patterns import combine
+    df = make_candles(n=300, freq="15min", seed=1)
+    empty = detect(df, "cup_handle", k_atr=8.0)
+    assert combine([empty, empty]).empty
+    full = detect(make_candles(n=3000, freq="15min", seed=4), "converging", k_atr=2.0)
+    assert len(combine([empty, full])) == len(full)
