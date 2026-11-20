@@ -162,6 +162,8 @@ class Risk:
     partial_r: float | None = None        # take part profit when the trade is this many R in profit
     partial_frac: float = 0.5             # share of the position closed at partial_r
     partial_breakeven: bool = True        # after the partial, move the stop to the entry (from the next candle)
+    max_stop_atr: float | None = None     # cap: the stop is never further than this many ATR from the entry
+    max_stop_pct: float | None = None     # cap: ... or this fraction of the price (e.g. 0.01 = 1%)
     take_profits: tuple = ()              # target ladder: (("tp1", 0.5), ("tp2", 0.5)) or ("r:1.5", 0.3)...
     ladder_breakeven: bool = True         # after the first ladder exit, move the stop to the entry
     ladder_min_r: float = 0.0             # ignore ladder levels closer than this many R (TP1 too close to bother)
@@ -197,8 +199,19 @@ class Risk:
 
     def stop_and_target(self, entry: float, direction: int, atr: float,
                         stop_level: float = math.nan, target_level: float = math.nan):
-        """Stop and target prices for an entry (target may be None)."""
+        """Stop and target prices for an entry (target may be None).
+
+        ``max_stop_atr`` / ``max_stop_pct`` tighten the stop when the rule
+        (e.g. a pattern's invalidation level) would put it further away.
+        """
         stop = self.stop_rule.price(entry, direction, atr, stop_level)
+        caps = []
+        if self.max_stop_atr is not None and math.isfinite(atr):
+            caps.append(self.max_stop_atr * atr)
+        if self.max_stop_pct is not None:
+            caps.append(self.max_stop_pct * entry)
+        if caps and abs(entry - stop) > min(caps):
+            stop = entry - direction * min(caps)
         rule = self.target_rule
         target = None if rule is None else rule.price(entry, direction, atr, stop, target_level)
         return stop, target
@@ -246,6 +259,10 @@ class Risk:
         if self.take_profits:
             parts.append("take profits " + ", ".join(f"{f:.0%} at {src}" for src, f in self.take_profits)
                          + (" (breakeven after the first)" if self.ladder_breakeven else ""))
+        if self.max_stop_atr is not None:
+            parts.append(f"stop at most {self.max_stop_atr:g} ATR away")
+        if self.max_stop_pct is not None:
+            parts.append(f"stop at most {self.max_stop_pct:.2%} away")
         if self.trail_atr is not None and self.trail_mode != "close":
             parts.append(f"{self.trail_mode} trail")
         if self.trail_atr is not None and self.trail_after_r is not None:

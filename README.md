@@ -497,6 +497,7 @@ run with any risk setup.
 | Size | `risk_per_trade` (% of equity lost at the stop), or `sizing="vol_target"` with `vol_target=0.25` (position sized so its volatility is ~25%/yr); both capped by `max_leverage` | `--risk 0.01 --max-leverage 3` |
 | Entry | `"market"` (next open) or `"limit"`: an order resting at the strategy's price (e.g. the support level) for `limit_bars` candles | `--entry limit --limit-bars 3` |
 | Stop | `AtrStop(1.5)`, `LevelStop(0.25)` (just beyond the S/R level), `PercentStop(0.02)` | `--stop level:0.25` |
+| Stricter stop | `max_stop_atr` / `max_stop_pct`: the stop is never further than N ATR / N% from the entry; a closer pattern stop is kept | `--max-stop-pct 0.01` |
 | Target | `AtrTarget(3)`, `RMultipleTarget(2)` (2x the risk), `LevelTarget()` (just before the next level), `None` | `--target r:2` |
 | Trailing stop | `trail_atr`: follows the close at N ATR, never moves back; `trail_after_r`: only once the trade has been N R in profit | `--trail-atr 3 --trail-after-r 1` |
 | Partial profit | `partial_r`: close `partial_frac` of the position at N R (limit order), then stop to entry for the rest | `--partial-r 1 --partial-frac 0.5` |
@@ -513,6 +514,10 @@ from baat.backtest import Risk, LevelStop, LevelTarget
 risk = Risk(risk_per_trade=0.01, entry="limit", stop=LevelStop(0.5), target=LevelTarget(),
             min_reward_r=1.5, trail_atr=2.0, max_daily_loss=0.03, max_drawdown=0.2)
 ```
+
+All risk options work the same in `backtest.py`, `explore.py` and
+`trade_gallery.py`, e.g.
+`python scripts/explore.py --strategy multi_pattern --tf 15m --max-stop-pct 0.01`.
 
 **Risk presets** are named setups you can attach to any strategy
 (`--risk-preset NAME`, or `risk_preset("pattern_managed", max_bars=96)` in

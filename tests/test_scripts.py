@@ -43,3 +43,16 @@ def test_every_script_sets_up_the_console():
     missing = [p.name for p in (root / "scripts").glob("*.py")
                if "def main()" in p.read_text(encoding="utf-8") and "setup_console()" not in p.read_text(encoding="utf-8")]
     assert not missing, f"scripts without setup_console(): {missing}"
+
+
+def test_shared_risk_args_apply_to_any_strategy():
+    import argparse
+    from baat.cli import add_risk_args, risk_from_args
+    from baat.signals import LIBRARY
+    p = argparse.ArgumentParser()
+    add_risk_args(p)
+    strat = LIBRARY["multi_pattern"]()
+    risk = risk_from_args(p.parse_args(["--max-stop-pct", "0.01", "--stop-atr", "2"]), strat)
+    assert risk.max_stop_pct == 0.01 and risk.stop_rule.mult == 2.0
+    assert risk.take_profits == strat.default_risk.take_profits          # the rest of the preset is kept
+    assert risk_from_args(p.parse_args([]), strat) == strat.default_risk

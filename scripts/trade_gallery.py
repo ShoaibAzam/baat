@@ -20,7 +20,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from baat.cli import setup_console
+from baat.cli import add_risk_args, risk_from_args, setup_console
 from baat.backtest import RISK_PRESETS, STRATEGIES, risk_preset, run_backtest
 from baat.data import load_ohlcv, resample, timeframe_delta
 from baat.levels import zigzag
@@ -103,13 +103,13 @@ def main() -> None:
     p.add_argument("--tf", default="15m")
     p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
     p.add_argument("--direction", default="both", choices=["both", "long", "short"])
-    p.add_argument("--risk-preset", choices=sorted(RISK_PRESETS), help="override the strategy's risk setup")
     p.add_argument("--context-tf", help="context timeframe (default: the strategy's setup_tf, else 4h)")
     p.add_argument("--pattern", help="pattern families to show for context, comma-separated "
                                      f"({', '.join(PATTERNS)})")
     p.add_argument("--k-atr", type=float, default=3.0)
     p.add_argument("--max", type=int, default=60)
     p.add_argument("--out", type=Path)
+    add_risk_args(p)
     args = p.parse_args()
 
     df = load_ohlcv(args.symbol, args.tf, split=None if args.split == "all" else args.split)
@@ -123,8 +123,9 @@ def main() -> None:
     family = args.pattern or params.get("families") or params.get("setup_family", "flag")
     if family == "all":
         family = ",".join(ALL_FAMILIES)
-    risk = risk_preset(args.risk_preset) if args.risk_preset else getattr(strat, "default_risk", None)
-    res = run_backtest(df, strat, **({"risk": risk} if risk else {}), direction=args.direction,
+    risk = risk_from_args(args, strat)
+    print(f"risk: {risk.describe()}")
+    res = run_backtest(df, strat, risk=risk, direction=args.direction,
                        start=df.index[min(500, len(df) - 1)])
     htf = resample(df, ctx_tf)
     swings = zigzag(htf, k_atr=args.k_atr)

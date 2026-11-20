@@ -20,6 +20,38 @@ Tags used below:
 
 ---
 
+## 2026-11-20: Stricter stops and shared risk options
+
+The owner asked how to run the multi-pattern experiment with a stricter stop.
+
+### Added
+- **`Risk.max_stop_atr` / `max_stop_pct`:** a cap on the stop's distance. A
+  pattern stop that's already closer is kept; a further one is pulled in.
+- **Shared risk options** (`baat.cli.add_risk_args` / `risk_from_args`):
+  `explore.py` and `trade_gallery.py` now accept every risk option
+  `backtest.py` does, including `--max-stop-pct`, `--max-stop-atr`,
+  `--stop`, the trailing options and `--ladder-min-r`.
+- **`experiments/multi_pattern_stops.py`:** the stop variants as a logged
+  experiment.
+
+### Quick comparison (backtest.py, not logged; multi_pattern 4h setups, 3 categories, 15m)
+
+| Stop | Trades | Return | Win rate | Random runs as good |
+|---|---|---|---|---|
+| pattern stop (default) | 11 | -3.2% | 27% | 20% |
+| cap 1.5% | 21 | +11.6% | 62% | 0% |
+| cap 1% | 21 | +16.4% | 57% | 0% |
+| cap 4 ATR (15m) | 19 | +2.1% | 42% | 10% |
+
+- **The capped stops look much better here, but these are 4 variants chosen
+  after seeing this data, on about 20 trades.**
+- Tighter stops change more than the loss size: trades close sooner, so
+  more setups get taken (11 vs 21), and TP1 is more often at least 1R away.
+- **Treat this as a hypothesis for the new data, not a result.** Run the
+  logged experiment so the trials are counted.
+
+---
+
 ## 2026-11-20: Confluence toolkit, levels hub, multi-pattern strategy, interactive explorer
 
 Built from the indicator research (Fibonacci for TP1/TP2, levels hub,

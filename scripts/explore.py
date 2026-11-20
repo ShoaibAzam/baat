@@ -23,7 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 from baat.backtest import RISK_PRESETS, STRATEGIES, risk_preset, run_backtest
-from baat.cli import setup_console
+from baat.cli import add_risk_args, risk_from_args, setup_console
 from baat.data import load_ohlcv
 from baat.indicators import compute
 from baat.levels import zigzag
@@ -50,7 +50,6 @@ def main() -> None:
     p.add_argument("--param", action="append", metavar="NAME=VALUE")
     p.add_argument("--file", type=Path)
     p.add_argument("--filter", type=Path)
-    p.add_argument("--risk-preset", choices=sorted(RISK_PRESETS))
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="15m", help="the strategy's timeframe")
     p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
@@ -63,6 +62,7 @@ def main() -> None:
     p.add_argument("--minute-hours", type=float, default=12, help="hours of 1m candles around each trade")
     p.add_argument("--inline-js", type=Path, help="embed this Lightweight Charts file (offline use)")
     p.add_argument("--out", type=Path)
+    add_risk_args(p)
     args = p.parse_args()
 
     split = None if args.split == "all" else args.split
@@ -76,8 +76,9 @@ def main() -> None:
             strat = strat.with_filters(long=f.get("long_filter"), short=f.get("short_filter"),
                                        name=f"{strat.name}+{args.filter.stem}")
         params, name = getattr(strat, "params", {}) or {}, strat.name
-        risk = risk_preset(args.risk_preset) if args.risk_preset else getattr(strat, "default_risk", None)
-        res = run_backtest(df, strat, **({"risk": risk} if risk else {}), direction=args.direction,
+        risk = risk_from_args(args, strat)
+        print(f"risk: {risk.describe()}")
+        res = run_backtest(df, strat, risk=risk, direction=args.direction,
                            start=df.index[min(500, len(df) - 1)])
         trades = res.trades
         print(f"{name}: {res.metrics['trades']} trades, return {res.metrics['total_return']:+.1%}")

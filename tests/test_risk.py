@@ -359,3 +359,18 @@ def test_ladder_skips_levels_closer_than_min_r():
     # tp1 skipped; tp2 takes its 50% at 104; the other half is still open at the end
     assert t.partial_price == pytest.approx(104.0) and t.tp_hits == 1
     assert t.partial_qty == pytest.approx(t.qty / 2) and t.exit_reason == "end_of_data"
+
+
+def test_stop_distance_caps():
+    from baat.backtest import LevelStop
+    r = Risk(stop=LevelStop(0.1), max_stop_atr=1.0)
+    # pattern level far away (90): capped to 1 ATR (2) below the entry
+    stop, _ = r.stop_and_target(100.0, 1, 2.0, stop_level=90.0)
+    assert stop == pytest.approx(98.0)
+    # pattern level already closer than the cap: kept
+    stop, _ = r.stop_and_target(100.0, 1, 2.0, stop_level=99.5)
+    assert stop == pytest.approx(99.5 - 0.2)
+    # percentage cap, shorts
+    stop, _ = Risk(stop=LevelStop(0.1), max_stop_pct=0.01).stop_and_target(100.0, -1, 2.0, stop_level=110.0)
+    assert stop == pytest.approx(101.0)
+    assert "at most 1 ATR" in r.describe()
