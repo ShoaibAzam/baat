@@ -169,6 +169,10 @@ class Feature:
         """Lowest value over the last ``n`` candles (including this one)."""
         return Feature(lambda c: self.evaluate(c).rolling(n).min(), f"min({self.label}, {n})")
 
+    def abs(self) -> "Feature":
+        """Absolute value."""
+        return Feature(lambda c: self.evaluate(c).abs(), f"abs({self.label})")
+
     def or_else(self, other) -> "Feature":
         """This value where known, otherwise ``other``'s (e.g. one pattern's stop, else another's)."""
         b = _wrap(other)
