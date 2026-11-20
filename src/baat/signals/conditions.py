@@ -244,3 +244,30 @@ def trending(min_er: float = 0.3, length: int = 20, tf: str | None = None) -> Co
 def ranging(min_chop: float = 61.8, length: int = 14, tf: str | None = None) -> Condition:
     """Choppiness index at least ``min_chop``: a sideways, overlapping market."""
     return ind("choppiness", length=length, tf=tf) >= min_chop
+
+
+# --- confluence zones and other hub levels ---------------------------------------------
+
+def zone_level(side: str = "long", n: int = 1, tf: str | None = None, **params) -> Feature:
+    """Price of the ``n``-th confluence zone ahead of a trade: above for longs (targets), below for shorts."""
+    col = f"zone_{'above' if side == 'long' else 'below'}_{n}"
+    return ind("confluence_zones", column=col, tf=tf, **params)
+
+
+def at_zone(side: str = "long", max_atr: float = 0.5, min_strength: int = 2, tf: str | None = None,
+            **params) -> Condition:
+    """Price is within ``max_atr`` ATR of a confluence zone behind the trade (support for longs,
+    resistance for shorts) that has at least ``min_strength`` kinds of level."""
+    where = "below" if side == "long" else "above"
+    zone = ind("confluence_zones", column=f"zone_{where}_1", tf=tf, **params)
+    strength = ind("confluence_zones", column=f"zone_{where}_1_strength", tf=tf, **params)
+    dist = (price("close", tf=tf) - zone).abs() / ind("atr", tf=tf)
+    return Condition(lambda c: (dist.evaluate(c) <= max_atr) & (strength.evaluate(c) >= min_strength),
+                     f"at_{'support' if side == 'long' else 'resistance'}_zone(<= {max_atr:g} ATR, "
+                     f">= {min_strength} kinds)" + (f"@{tf}" if tf else ""))
+
+
+def level(name: str, column: str, tf: str | None = None, **params) -> Feature:
+    """Any hub level as a feature, e.g. ``level("period_levels", "prev_d_high")`` or
+    ``level("volume_profile", "w_poc", period="W")`` or ``level("anchored_vwap", "avwap_swing_low")``."""
+    return ind(name, column=column, tf=tf, **params)

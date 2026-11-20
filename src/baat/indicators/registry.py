@@ -405,3 +405,38 @@ def _vol_percentile(df, length, lookback):
 
     vol = np.log(df["close"]).diff().rolling(length).std()
     return vol.rolling(lookback).rank(pct=True).rename("vol_percentile")
+
+
+# --- levels hub ----------------------------------------------------------------------------
+
+@register("period_levels", "Previous day/week/month high, low, close and current open", period="D")
+def _period_levels(df, period):
+    from ..levels.hub import period_levels
+    return period_levels(df, period)
+
+
+@register("session_levels", "High/low of the last completed Asia, London and New York sessions (UTC)")
+def _session_levels(df):
+    from ..levels.hub import session_levels
+    return session_levels(df)
+
+
+@register("volume_profile", "Previous period's point of control and value area high/low", period="D", bins=50)
+def _volume_profile(df, period, bins):
+    from ..levels.hub import volume_profile
+    return volume_profile(df, period, bins)
+
+
+@register("anchored_vwap", "VWAP anchored at the latest confirmed swing low/high, or week/month start",
+          anchor="swing_low", k_atr=3.0)
+def _anchored_vwap(df, anchor, k_atr):
+    from ..levels.hub import anchored_vwap
+    return anchored_vwap(df, anchor, k_atr)
+
+
+@register("confluence_zones", "Nearest zones above/below where different kinds of levels cluster",
+          zone_atr=0.5, min_types=2, k_atr=3.0, lookback=720, round_step=1000.0)
+def _confluence_zones(df, zone_atr, min_types, k_atr, lookback, round_step):
+    from ..levels.hub import confluence_zones
+    return confluence_zones(df, zone_atr=zone_atr, min_types=min_types, k_atr=k_atr, lookback=lookback,
+                            round_step=round_step)

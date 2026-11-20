@@ -18,7 +18,7 @@ from .conditions import (
     inside_bar, low, low_volatility, narrow_range, near_resistance, near_support, open_,
     pattern_level, pattern_signal, price, room_to_resistance, room_to_support,
     fib, fib_target, in_fib_zone, cvd_rising, cvd_falling, absorption, structure_trend, structure_break,
-    divergence, trending, ranging,
+    divergence, trending, ranging, zone_level, at_zone, level,
     touched_resistance, touched_support, volume,
 )
 from .core import (
@@ -35,5 +35,5 @@ __all__ = [
     "bb_squeeze", "narrow_range", "inside_bar", "low_volatility", "compression", "COMPRESSION",
     "pattern_signal", "pattern_level", "room_to_resistance", "room_to_support",
     "fib", "fib_target", "in_fib_zone", "cvd_rising", "cvd_falling", "absorption", "structure_trend",
-    "structure_break", "divergence", "trending", "ranging",
+    "structure_break", "divergence", "trending", "ranging", "zone_level", "at_zone", "level",
 ]
