@@ -20,6 +20,92 @@ Tags used below:
 
 ---
 
+## 2026-11-20: Confluence toolkit, levels hub, multi-pattern strategy, interactive explorer
+
+Built from the indicator research (Fibonacci for TP1/TP2, levels hub,
+order flow, structure, regime, category-aware scoring) and two requests
+from the owner: a TradingView-style chart where they can switch timeframes
+and inspect patterns themselves, and an experiment that watches every
+pattern at once and trades whichever is identified, verified and
+confluenced.
+
+### Added
+- **Category-aware confluence:** `category_score` and `at_least_categories`.
+  Each category (trend, momentum, flow, level, regime, ...) counts once,
+  however many of its signals agree.
+- **Fibonacci** (`fib` indicator, `baat.levels.fib_levels`):
+  - anchored to the latest *confirmed* ZigZag leg;
+  - retracements 0.382-0.786, extensions 1.272-2.0, and A-B-C projections
+    1.0 / 1.618 from the running pullback extreme;
+  - conditions `fib()`, `in_fib_zone()`, `fib_target()`.
+- **Target ladder:** `Risk.take_profits`, e.g. half at TP1 and half at TP2.
+  - Sources are strategy levels (`long_tp1_level`...) or R multiples.
+  - Exits fill in order of distance; the stop moves to entry after the
+    first.
+  - `ladder_min_r` skips levels that are too close.
+  - `partial_r` now runs on the same mechanism.
+  - New preset: `pattern_ladder`.
+- **Order flow:** `cvd` (cumulative/rolling delta from taker volume) and
+  `absorption`.
+- **Market structure:** `structure` (trend state from swing highs/lows,
+  break of structure, change of character). **Divergences:** `divergence`
+  (RSI/MACD/OBV/CVD at confirmed swings).
+- **Regime:** `choppiness`, `efficiency_ratio`, `vol_percentile`; conditions
+  `trending()` and `ranging()`.
+- **Trailing modes:** `close`, `chandelier`, `supertrend`.
+- **Levels hub** (`baat.levels.hub`):
+  - previous day/week/month levels;
+  - session highs/lows (known only after each session);
+  - previous-period volume profile (point of control, value area);
+  - anchored VWAP (confirmed swing low/high, week/month);
+  - `confluence_zones`: levels clustered within `zone_atr` ATR, with
+    strength = the number of distinct kinds;
+  - conditions `at_zone`, `zone_level`, `level`.
+- **Multi-pattern strategy:**
+  - `pattern_signals(family="all")` watches every family at once
+    (priority on the same candle; `pattern_code` column);
+  - `multi_pattern` = any pattern breakout on the setup timeframe + an
+    entry breakout + at least N of 5 categories;
+  - stop at the pattern's invalidation, TP1 at the next zone (or the
+    Fibonacci projection), TP2 at the measured move;
+  - experiment file `experiments/multi_pattern.py`.
+- **Interactive explorer** (`scripts/explore.py`, `baat.viz.build_explorer`):
+  - built on TradingView's open-source Lightweight Charts;
+  - timeframe buttons, with 1m stored around trades, keeping the visible
+    range;
+  - pattern drawings snapped to the shown timeframe;
+  - trade markers and stop/target/partial lines, optional zones;
+  - an OHLC legend and clickable trade/pattern lists;
+  - tested in a headless browser with no script errors.
+- 317 tests in total. Every new indicator is covered by the automatic
+  look-ahead test.
+
+### Multi-pattern experiment (train split, 15m entries, 6 combinations logged; 174 trials counted)
+
+| Setup TF | Min categories | Trades | Return | Max DD | Random ≥ |
+|---|---|---|---|---|---|
+| 4h | 4 | 6 | -1.4% | -5% | 25% |
+| 4h | 3 | 11 | -3.2% | -7% | 20% |
+| 4h | 2 | 12 | -4.4% | -8% | 35% |
+| 1h | 4 | 30 | -8.5% | -9% | 30% |
+| 1h | 3 | 48 | -21.9% | -23% | 25% |
+| 1h | 2 | 55 | -32.0% | -33% | 35% |
+
+Buy-and-hold over the same period: +16.8%. Walk-forward: -3.4%.
+
+- **Nothing is significant,** and every combination loses over these 8 months.
+- **The ordering is consistent:** more required categories means fewer
+  trades and smaller losses, on both setup timeframes, and 4h setups beat
+  1h. That's the direction category confluence should push, but it needs
+  the larger dataset to mean anything.
+- **Lesson from building the ladder:** TP1 at the nearest zone was
+  sometimes only 0.3R away, and some trades ran +3R without reaching any
+  target before losing. Hence `ladder_min_r=1` and trailing after 2R in
+  `pattern_ladder`. These settings aren't tuned on this data, and
+  shouldn't be.
+
+---
+
 ## 2026-11-20: Trade management building blocks, flag stop fix, clearer trade charts
 
 From the owner's review of a losing 4h bull-flag trade (2025-07-13). It went

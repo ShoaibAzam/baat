@@ -317,6 +317,12 @@ Building blocks:
 | Timing | `cond.within(3)` (true on any of the last 3 candles), `x.shift(n)` (n candles ago) |
 | Compression | `bb_squeeze(0.2)`, `narrow_range(7)`, `inside_bar()`, `low_volatility(0.8)`, `compression("nr7")` |
 | Room to run | `room_to_resistance(4, tf="1d", lookback=120)`, `room_to_support(...)`: at least N ATR to the next S/R level |
+| Fibonacci | `in_fib_zone(0.5, 0.618, "long", tf="4h")`, `fib("fib_618")`, `fib_target("proj", 1.618)` (anchored to confirmed swings) |
+| Order flow | `cvd_rising(10)`, `cvd_falling(10)`, `absorption()`, `divergence("cvd", "long")` |
+| Structure | `structure_trend("long", tf="4h")`, `structure_break("bos" or "choch", "long")`, `divergence("rsi", "short")` |
+| Regime | `trending(0.3)` (efficiency ratio), `ranging(61.8)` (choppiness index) |
+| Levels hub | `at_zone("long", max_atr=0.5, min_strength=2)`, `zone_level("long", 1)`, `level("period_levels", "prev_d_high")`, `level("volume_profile", "w_poc", period="W")`, `level("anchored_vwap", "avwap_swing_low")` |
+| Confluence | `at_least_categories(3, trend=[...], momentum=[...], flow=[...], level=..., regime=...)`: each category counts once |
 | S/R | `touched_support()`, `touched_resistance()`, `broke_resistance(buffer_atr=0.25)`, `broke_support()`, `near_support(atr_mult=0.5)` |
 
 Rules can't look into the future: `shift` refuses negative values, and
@@ -332,6 +338,78 @@ python scripts/backtest.py --file strategies/example_sr_obv_rsi.py # your own fi
 
 For your own file, copy `strategies/example_sr_obv_rsi.py`, change the
 rules, and run it with `--file`.
+
+## Levels hub and confluence zones
+
+Reference levels from many sources, all causal:
+
+| Source | Levels |
+|---|---|
+| `period_levels` | previous day / week / month high, low, close; current period open |
+| `session_levels` | high and low of the last completed Asia (00-08 UTC), London (07-16), New York (13-21) session |
+| `volume_profile` | previous period's point of control and value area high/low (70% of volume) |
+| `anchored_vwap` | VWAP from the latest confirmed swing low / high, or week / month start |
+| `fib` | retracements (0.382-0.786), extensions (1.272-2.0) and A-B-C projections of the latest confirmed swing leg |
+| pivots, round numbers | the S/R levels and round-number levels used so far |
+
+`confluence_zones` groups levels within `zone_atr` ATR of each other. A
+zone's **strength** is the number of *different kinds* of level in it (a
+0.618 retracement + weekly low + point of control = 3). Use zones as
+entry conditions (`at_zone`) or as take-profit levels (`zone_level`).
+
+## Confluence by category
+
+Indicators measuring the same thing shouldn't be counted as separate
+agreements (RSI, Stochastic and MACD are all momentum).
+`at_least_categories` counts at most one point per category:
+
+```python
+confluence = at_least_categories(3,
+    trend=[daily_up, structure_trend("long", tf="4h")],
+    momentum=[ind("rsi", tf="1h") > 50, ind("macd", column="macd_hist", tf="1h") > 0],
+    flow=[cvd_rising(16), ind("taker_buy_ratio", length=4) > 0.5],
+    level=room_to_resistance(2.0, tf="4h"),
+    regime=trending(0.3, tf="4h"),
+)
+```
+
+## Every pattern at once
+
+`multi_pattern` watches **all pattern families at the same time** (cup and
+handle, flags/pennants, rectangles, triangles/wedges, head and shoulders,
+double tops/bottoms, springs/upthrusts). Whichever one breaks out on the
+setup timeframe, is triggered on the strategy's timeframe, and passes the
+category confluence gets traded:
+- **stop:** the pattern's invalidation level;
+- **TP1:** the next confluence zone (or the Fibonacci 1.0 projection);
+- **TP2:** the pattern's measured move;
+- **default risk** `pattern_ladder`: half at each target, stop to entry
+  after TP1, targets closer than 1R skipped, trailing after 2R.
+
+```bash
+python scripts/backtest.py --strategy multi_pattern --tf 15m --param setup_tf=4h --param min_categories=3
+python scripts/run_experiment.py experiments/multi_pattern.py
+```
+
+## Interactive explorer
+
+```bash
+python scripts/explore.py --strategy multi_pattern --tf 15m --zones
+python scripts/explore.py --patterns-only --pattern-tf 4h --pattern all
+```
+
+A TradingView-style page (TradingView's open-source Lightweight Charts):
+- **timeframe buttons** (1d, 4h, 1h, 15m, 5m, and 1m around each trade)
+  keep your zoom position, so you can drill from a 4h pattern down to the
+  15m or 1m entry;
+- **pattern drawings** snap to the timeframe you're viewing;
+- **trades** show entry/exit markers and stop, target and partial lines;
+- **confluence zones** are optional;
+- **a clickable list** of trades and patterns jumps the chart there.
+
+The library loads from a CDN. For offline use, download
+`lightweight-charts.standalone.production.js` (v4.2.3) once and pass
+`--inline-js`.
 
 ## Multi-timeframe and confluence
 
@@ -422,6 +500,8 @@ run with any risk setup.
 | Target | `AtrTarget(3)`, `RMultipleTarget(2)` (2x the risk), `LevelTarget()` (just before the next level), `None` | `--target r:2` |
 | Trailing stop | `trail_atr`: follows the close at N ATR, never moves back; `trail_after_r`: only once the trade has been N R in profit | `--trail-atr 3 --trail-after-r 1` |
 | Partial profit | `partial_r`: close `partial_frac` of the position at N R (limit order), then stop to entry for the rest | `--partial-r 1 --partial-frac 0.5` |
+| Target ladder | `take_profits=(("tp1", 0.5), ("tp2", 0.5))`: exits at the strategy's TP levels (Fibonacci, zones, measured move) or `"r:1.5"`; `ladder_min_r` skips levels too close | preset `pattern_ladder` |
+| Trailing mode | `trail_mode`: `close` (close - N ATR), `chandelier` (best price since entry - N ATR), `supertrend` (mid-price - N ATR) | `--trail-mode chandelier` |
 | Breakeven | `breakeven_r`: stop moves to the entry once the trade is N R in profit | `--breakeven-r 1` |
 | Time exit | `max_bars`: close after N candles | `--max-bars 48` |
 | Reward filter | `min_reward_r`: skip trades whose target is under N R away | `--min-reward-r 1.5` |
@@ -444,6 +524,7 @@ code):
 | `pattern` | stop just beyond the pattern's invalidation level, target at its measured move, skip trades under 1R |
 | `pattern_managed` | `pattern`, plus stop to entry at +1R and then trail at 3 ATR |
 | `pattern_partial` | `pattern`, plus take half at +1R (stop to entry for the rest), then trail at 3 ATR |
+| `pattern_ladder` | pattern stop; half at TP1, half at TP2 (strategy levels); stop to entry after TP1; levels under 1R skipped; trail after 2R |
 | `trend_vol` | volatility-targeted size (25%/yr), 3 ATR stop, no target |
 
 Each trade also records `best_price`, `mfe_r` / `mae_r` (furthest in and
