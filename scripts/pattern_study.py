@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.levels import zigzag
 from baat.patterns import PATTERNS, detect, pattern_study
@@ -30,6 +31,7 @@ LOG = Path(__file__).resolve().parents[1] / "experiments" / "event_tests.jsonl"
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="5m")
@@ -78,10 +80,10 @@ def main() -> None:
           "'random ≥' = share of random draws with an average R at least as good (want under 5%). "
           "'costs R' = median round-trip fees + slippage as a share of the stop distance.")
     if not args.no_log:
-        with open(LOG, "a") as f:
+        with open(LOG, "a", encoding="utf-8") as f:
             for r in recs:
                 f.write(json.dumps(r, default=float) + "\n")
-        total = sum(1 for line in LOG.read_text().splitlines()
+        total = sum(1 for line in LOG.read_text(encoding="utf-8").splitlines()
                     if line.strip() and json.loads(line).get("split") == args.split
                     and json.loads(line).get("symbol") == args.symbol)
         print(f"Tests logged for {args.symbol}/{args.split}: {total} (about {0.05 * total:.1f} would pass a "

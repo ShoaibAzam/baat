@@ -113,7 +113,7 @@ def _count_logged(log_path: Path | None, symbol: str, split: str) -> int:
     if log_path is None or not Path(log_path).exists():
         return 0
     n = 0
-    with open(log_path) as f:
+    with open(log_path, encoding="utf-8") as f:
         for line in f:
             try:
                 rec = json.loads(line)
@@ -129,7 +129,7 @@ def _logged_sharpes(log_path: Path | None, symbol: str, split: str) -> list[floa
     if log_path is None or not Path(log_path).exists():
         return []
     out = []
-    with open(log_path) as f:
+    with open(log_path, encoding="utf-8") as f:
         for line in f:
             try:
                 rec = json.loads(line)
@@ -274,7 +274,7 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         commit = _git_commit()
-        with open(log_path, "a") as f:
+        with open(log_path, "a", encoding="utf-8") as f:
             for r in table.to_dict("records"):
                 rec = {"time": now, "commit": commit, "experiment": exp.name, "symbol": exp.symbol,
                        "split": exp.split, "label": r["label"], "tf": r["tf"], "strategy": r["strategy"],

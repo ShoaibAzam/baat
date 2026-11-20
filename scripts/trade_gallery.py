@@ -20,6 +20,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from baat.cli import setup_console
 from baat.backtest import STRATEGIES, run_backtest
 from baat.data import load_ohlcv, resample, timeframe_delta
 from baat.levels import zigzag
@@ -82,6 +83,7 @@ def trade_card(df, htf, htf_step, base_step, pats, t, before=60, after=30):
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--strategy", default="mtf_confluence", choices=sorted(ALL))
     p.add_argument("--param", action="append", metavar="NAME=VALUE")
@@ -132,7 +134,7 @@ def main() -> None:
                          card_width=900)
     out = args.out or Path("output") / f"trades-{strat.name.replace('@', '_').replace('+', '_')}-{args.tf}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(page)
+    out.write_text(page, encoding="utf-8")
     print(f"{m['trades']} trades, return {m['total_return']:+.1%}. Gallery: {out}")
 
 

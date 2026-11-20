@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.edge import EVENTS, run_event_study, summarize
 from baat.viz import touch_chart
@@ -34,12 +35,13 @@ DEFAULT_HORIZON = {"15m": 96, "1h": 48, "4h": 24, "6h": 16, "1d": 10}
 def count_logged(symbol, split):
     if not LOG.exists():
         return 0
-    return sum(1 for line in LOG.read_text().splitlines()
+    return sum(1 for line in LOG.read_text(encoding="utf-8").splitlines()
                if line.strip() and json.loads(line).get("symbol") == symbol
                and json.loads(line).get("split") == split)
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
@@ -95,7 +97,7 @@ def main() -> None:
     prior = count_logged(args.symbol, args.split)
     if not args.no_log:
         LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(LOG, "a") as f:
+        with open(LOG, "a", encoding="utf-8") as f:
             for r in records:
                 f.write(json.dumps(r) + "\n")
     total = prior + (0 if args.no_log else len(records))

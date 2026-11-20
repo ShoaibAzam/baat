@@ -9,10 +9,12 @@ import argparse
 
 import requests
 
+from baat.cli import setup_console
 from baat.data.download import download_range, explain_download_error
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("symbol", help="e.g. BTCUSDT")
     p.add_argument("start", help="first month, YYYY-MM")

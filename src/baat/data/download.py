@@ -44,7 +44,7 @@ def sha256_of(path: Path) -> str:
 
 
 def _expected_sha(checksum_path: Path) -> str:
-    return checksum_path.read_text().split()[0].strip().lower()
+    return checksum_path.read_text(encoding="utf-8").split()[0].strip().lower()
 
 
 def download_month(

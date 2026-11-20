@@ -18,6 +18,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.edge.compression import expansion_study
 from baat.signals import COMPRESSION, compression
@@ -26,6 +27,7 @@ LOG = Path(__file__).resolve().parents[1] / "experiments" / "event_tests.jsonl"
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
@@ -53,10 +55,10 @@ def main() -> None:
     print("\n'random ≥' = share of random draws with at least as large an average (low = compression "
           "is followed by bigger moves; high = by smaller ones).")
     if not args.no_log:
-        with open(LOG, "a") as f:
+        with open(LOG, "a", encoding="utf-8") as f:
             for r in recs:
                 f.write(json.dumps(r) + "\n")
-        total = sum(1 for line in LOG.read_text().splitlines()
+        total = sum(1 for line in LOG.read_text(encoding="utf-8").splitlines()
                     if line.strip() and json.loads(line).get("split") == args.split
                     and json.loads(line).get("symbol") == args.symbol)
         print(f"Tests logged for {args.symbol}/{args.split}: {total} "

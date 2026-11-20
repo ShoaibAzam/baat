@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.levels import zigzag
 from baat.patterns import PATTERNS, detect
@@ -42,6 +43,7 @@ def what_happened(df, ev, after):
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
@@ -78,7 +80,7 @@ def main() -> None:
                          intro="Cyan = pattern lines, gold = cup curve, triangle = trigger, red/green dotted = stop/target.")
     out = args.out or Path("output") / f"gallery-{args.symbol}-{args.tf}-{args.pattern}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(page)
+    out.write_text(page, encoding="utf-8")
     print("Detections: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     print(f"Gallery: {out}")
 

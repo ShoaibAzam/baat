@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from baat.cli import setup_console
 from baat.data import read_kline_files, resample, validate_ohlcv
 from baat.data.download import sha256_of
 from baat.data.reference import MANIFEST, reference_dir
@@ -38,6 +39,7 @@ def iso(ts: pd.Timestamp) -> str:
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", help="Binance 1m kline CSV/zip files")
     p.add_argument("--symbol", required=True)
@@ -66,7 +68,7 @@ def main() -> None:
     out.mkdir(parents=True)
     files = {}
     if args.local_only:
-        (out / ".gitignore").write_text("*.parquet\n")
+        (out / ".gitignore").write_text("*.parquet\n", encoding="utf-8")
     for tf in [t.strip() for t in args.timeframes.split(",") if t.strip()]:
         df = m1 if tf == "1m" else resample(m1, tf)
         validate_ohlcv(df, tf, allow_gaps=args.allow_gaps)
@@ -101,7 +103,7 @@ def main() -> None:
         "local_only": bool(args.local_only),
         "files": files,
     }
-    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n")
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {out / MANIFEST}")
 
 

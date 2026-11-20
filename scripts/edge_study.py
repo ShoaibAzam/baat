@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.edge import run_edge_study, summarize
 from baat.viz import touch_chart
@@ -29,6 +30,7 @@ DEFAULT_HORIZON = {"15m": 96, "1h": 48, "4h": 24, "1d": 10}
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")

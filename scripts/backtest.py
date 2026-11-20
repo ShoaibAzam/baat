@@ -33,6 +33,7 @@ import pandas as pd
 
 from dataclasses import replace
 
+from baat.cli import setup_console
 from baat.backtest import (
     PROFILES, STRATEGIES, Risk, buy_and_hold, parse_stop, parse_target, random_entry_benchmark,
     run_backtest,
@@ -68,6 +69,7 @@ def parse_params(items):
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--strategy", default="ema_cross", choices=sorted(ALL_STRATEGIES))
     p.add_argument("--file", type=Path, help="python file defining `strategy`")

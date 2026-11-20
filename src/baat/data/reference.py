@@ -38,7 +38,7 @@ def read_manifest(version: str | None = None, root: Path | None = None) -> dict:
     path = reference_dir(version, root) / MANIFEST
     if not path.exists():
         raise FileNotFoundError(f"No reference manifest at {path}")
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def verify_reference(version: str | None = None, root: Path | None = None) -> None:

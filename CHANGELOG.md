@@ -20,6 +20,23 @@ Tags used below:
 
 ---
 
+## 2026-11-20: Fix crashes on Windows (text encoding)
+
+- The pattern and trade galleries crashed on Windows with `UnicodeEncodeError:
+  'charmap' codec can't encode character '\u2192'`.
+  - Python on Windows writes text files in the system code page (cp1252),
+    which can't store characters such as → or ≥.
+  - Every text file the code reads or writes (galleries, logs, manifests,
+    checksums) now uses UTF-8 explicitly.
+- Printing could crash the same way on legacy Windows consoles (reproduced
+  with the old `run_experiment.py`). Every script now calls
+  `baat.cli.setup_console()`, which switches output to UTF-8 and replaces any
+  character the console can't show.
+- Tests now fail if any text read/write omits the encoding, or if a script
+  doesn't set up the console.
+
+---
+
 ## 2026-11-19: Multi-timeframe confluence, data-integration fixes, rectangles, trade gallery
 
 The owner wants fewer, more selective trades, taken only when several

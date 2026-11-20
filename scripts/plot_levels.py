@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.indicators import ema, rsi, vwap
 from baat.levels import build_sr_levels, confirmed_pivots, detect_pivots, rank_pivots, rolling_levels
@@ -31,6 +32,7 @@ MAX_CANDLES = 20_000
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h", help="timeframe, e.g. 15m, 1h, 4h, 1d")

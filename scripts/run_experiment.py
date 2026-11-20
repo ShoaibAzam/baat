@@ -18,10 +18,12 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 
+from baat.cli import setup_console
 from baat.experiments import DEFAULT_LOG, run_experiment
 
 
 def main() -> None:
+    setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("file", type=Path)
     p.add_argument("--top", type=int, default=10, help="rows to print and curves to chart")
