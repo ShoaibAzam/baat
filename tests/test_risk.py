@@ -349,3 +349,13 @@ def test_ladder_validation():
         Risk(take_profits=(("tp9", 0.5),))
     with pytest.raises(ValueError):
         Risk(take_profits=(("tp1", 0.7), ("tp2", 0.6)))
+
+
+def test_ladder_skips_levels_closer_than_min_r():
+    rows = [(100, 101.0, 99.8, 100.9), (100.9, 104.5, 100.5, 104.2)]
+    script = {19: {"long_entry": True, "long_tp1_level": 100.6, "long_tp2_level": 104.0}}   # tp1 only 0.17R away
+    _, r = bt(rows, script, target=None, take_profits=(("tp1", 0.5), ("tp2", 0.5)), ladder_min_r=1.0)
+    t = r.trades.iloc[0]
+    # tp1 skipped; tp2 takes its 50% at 104; the other half is still open at the end
+    assert t.partial_price == pytest.approx(104.0) and t.tp_hits == 1
+    assert t.partial_qty == pytest.approx(t.qty / 2) and t.exit_reason == "end_of_data"

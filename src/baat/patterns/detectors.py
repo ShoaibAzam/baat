@@ -233,3 +233,15 @@ def detect(df: pd.DataFrame, family: str, k_atr: float = 3.0, swings: pd.DataFra
         swings = zigzag(df, k_atr=k_atr)
     func = PATTERNS[family] or _shapes()[family]
     return func(df, swings, **params)
+
+
+# Every pattern name any detector can produce (pattern_signals' pattern_code indexes this list).
+PATTERN_NAMES = [
+    "cup and handle", "inverted cup and handle", "bull flag", "bear flag", "bull pennant", "bear pennant",
+    "rectangle", "rectangle (after fake-out)", "rectangle (after failed break)",
+    "ascending triangle", "descending triangle", "symmetrical triangle", "rising wedge", "falling wedge",
+    "inverse head and shoulders", "head and shoulders", "double bottom", "double top", "spring", "upthrust",
+]
+
+# Families checked by family="all", in priority order (when two trigger on the same candle).
+ALL_FAMILIES = ["cup_handle", "flag", "rectangle", "converging", "head_shoulders", "double", "spring"]

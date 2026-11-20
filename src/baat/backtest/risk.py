@@ -164,6 +164,7 @@ class Risk:
     partial_breakeven: bool = True        # after the partial, move the stop to the entry (from the next candle)
     take_profits: tuple = ()              # target ladder: (("tp1", 0.5), ("tp2", 0.5)) or ("r:1.5", 0.3)...
     ladder_breakeven: bool = True         # after the first ladder exit, move the stop to the entry
+    ladder_min_r: float = 0.0             # ignore ladder levels closer than this many R (TP1 too close to bother)
     sizing: str = "risk"                  # "risk" (from the stop) or "vol_target"
     vol_target: float = 0.25              # annualised volatility per position for vol_target sizing
     vol_lookback: int = 60                # candles of returns used to estimate volatility
@@ -300,7 +301,9 @@ RISK_PRESETS = {
     # ... plus: take half at +1R (stop to entry for the rest), then trail the rest at 3 ATR
     "pattern_partial": replace(PATTERN, partial_r=1.0, partial_frac=0.5, trail_atr=3.0, trail_after_r=1.0),
     # pattern stop; half at TP1, rest at TP2 (strategy levels, e.g. Fibonacci), stop to entry after TP1
-    "pattern_ladder": replace(PATTERN, target=None, min_reward_r=None, take_profits=(("tp1", 0.5), ("tp2", 0.5))),
+    # (levels closer than 1R are skipped; trailing at 3 ATR starts once the trade is 2R in profit)
+    "pattern_ladder": replace(PATTERN, target=None, min_reward_r=None, take_profits=(("tp1", 0.5), ("tp2", 0.5)),
+                              ladder_min_r=1.0, trail_atr=3.0, trail_after_r=2.0),
     # trend following: size for 25%/yr volatility, wide 3 ATR stop, no target
     "trend_vol": Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None, max_leverage=2.0),
 }

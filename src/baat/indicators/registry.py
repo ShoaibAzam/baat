@@ -259,26 +259,41 @@ def _sr_events(df, lookback, top, pivot_order, atr_mult, buffer_atr):
 def _pattern_signals(df, family, k_atr, only):
     """One row per candle: 1 on the candle a pattern triggers, plus its levels.
 
-    Columns: long_signal, short_signal (0/1), and long_stop / long_target /
-    short_stop / short_target on trigger candles (NaN elsewhere). ``only``
-    is an optional comma-separated list of pattern names to keep, e.g.
-    "falling wedge,ascending triangle".
+    Columns: long_signal, short_signal (0/1), long_stop / long_target /
+    short_stop / short_target on trigger candles (NaN elsewhere), and
+    pattern_code (index into ``baat.patterns.PATTERN_NAMES``). ``family``
+    may be one family, a comma-separated list, or "all" (every family at
+    once). ``only`` is an optional comma-separated list of pattern names to
+    keep, e.g. "falling wedge,ascending triangle".
     """
     import numpy as np
 
-    from ..patterns import detect   # imported here to avoid a circular import
+    from ..levels import zigzag
+    from ..patterns import ALL_FAMILIES, combine, detect   # imported here to avoid a circular import
 
-    found = detect(df, family, k_atr=k_atr)
+    if family == "all" or "," in family:
+        fams = ALL_FAMILIES if family == "all" else [f.strip() for f in family.split(",")]
+        swings = zigzag(df, k_atr=k_atr)
+        # when several patterns trigger on the same candle, the first family listed wins
+        found = combine([detect(df, f, swings=swings).assign(_prio=i) for i, f in enumerate(fams)])
+        if len(found):
+            found = found.sort_values(["signal_pos", "_prio"], kind="stable")
+            found = found.drop_duplicates(subset=["signal_pos"], keep="first")
+    else:
+        found = detect(df, family, k_atr=k_atr)
     if only:
         keep = {x.strip() for x in only.split(",") if x.strip()}
         found = found[found["pattern"].isin(keep)]
     n = len(df)
     out = {k: np.zeros(n) for k in ("long_signal", "short_signal")}
-    out.update({k: np.full(n, np.nan) for k in ("long_stop", "long_target", "short_stop", "short_target")})
+    out.update({k: np.full(n, np.nan) for k in ("long_stop", "long_target", "short_stop", "short_target",
+                                                  "pattern_code")})
+    from ..patterns import PATTERN_NAMES
     for ev in found.itertuples():
         side = "long" if ev.direction > 0 else "short"
         k = int(ev.signal_pos)
         out[f"{side}_signal"][k] = 1.0
+        out["pattern_code"][k] = PATTERN_NAMES.index(ev.pattern) if ev.pattern in PATTERN_NAMES else -1
         out[f"{side}_stop"][k] = ev.stop_level
         out[f"{side}_target"][k] = ev.target_level
     return pd.DataFrame(out, index=df.index)

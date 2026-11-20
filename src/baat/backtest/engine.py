@@ -132,7 +132,7 @@ def run_backtest(
                 px = price + d * float(src[2:]) * unit
             else:
                 px = tps.get(src, np.nan)
-            if np.isfinite(px) and d * (px - price) > 0:
+            if np.isfinite(px) and d * (px - price) > max(risk.ladder_min_r * unit, 0):
                 items.append((px, frac, src, risk.ladder_breakeven))
         items.sort(key=lambda it: d * (it[0] - price))
         return [{"price": p, "frac": f, "label": lab, "breakeven": be, "done": False} for p, f, lab, be in items]

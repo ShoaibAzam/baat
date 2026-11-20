@@ -24,7 +24,7 @@ from baat.cli import setup_console
 from baat.backtest import RISK_PRESETS, STRATEGIES, risk_preset, run_backtest
 from baat.data import load_ohlcv, resample, timeframe_delta
 from baat.levels import zigzag
-from baat.patterns import PATTERNS, combine, detect
+from baat.patterns import ALL_FAMILIES, PATTERNS, combine, detect
 from baat.signals import LIBRARY
 from baat.viz import build_gallery, pattern_snapshot
 
@@ -120,7 +120,9 @@ def main() -> None:
                                    name=f"{strat.name}+{args.filter.stem}")
     params = getattr(strat, "params", {}) or {}
     ctx_tf = args.context_tf or params.get("setup_tf", "4h")
-    family = args.pattern or params.get("setup_family", "flag")
+    family = args.pattern or params.get("families") or params.get("setup_family", "flag")
+    if family == "all":
+        family = ",".join(ALL_FAMILIES)
     risk = risk_preset(args.risk_preset) if args.risk_preset else getattr(strat, "default_risk", None)
     res = run_backtest(df, strat, **({"risk": risk} if risk else {}), direction=args.direction,
                        start=df.index[min(500, len(df) - 1)])
