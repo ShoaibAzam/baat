@@ -57,3 +57,28 @@ def test_pattern_gallery_page():
     page = build_gallery("Test gallery", {"triangles": cards})
     assert page.count('class="card"') == len(cards)
     assert "Download labels" in page and "localStorage" in page
+
+
+def test_explorer_page():
+    import json
+    import re
+    from baat.backtest import BINANCE_USDM, EmaCross, Risk, run_backtest
+    from baat.data import resample
+    from baat.levels import zigzag
+    from baat.patterns import detect
+    from baat.viz import build_explorer
+
+    m15 = make_candles(n=4000, freq="15min", seed=6)
+    h4 = resample(m15, "4h")
+    res = run_backtest(m15, EmaCross(5, 20), risk=Risk(), costs=BINANCE_USDM.with_(min_notional=0))
+    pats = detect(h4, "converging", swings=zigzag(h4, k_atr=2.0))
+    page = build_explorer({"4h": h4, "15m": m15}, title="Test", default_tf="15m", patterns=pats,
+                          pattern_frame=h4, pattern_tf="4h", trades=res.trades)
+    data = json.loads(re.search(r"const D = (\{.*?\});\n", page, re.S).group(1))
+    assert set(data["tfs"]) == {"4h", "15m"} and data["tfSeconds"]["4h"] == 14400
+    assert len(data["tfs"]["15m"]) == len(m15) and len(data["trades"]) == len(res.trades)
+    assert len(data["patterns"]) == len(pats)
+    if len(pats):
+        p = data["patterns"][0]
+        assert p["signal"] == int(h4.index[int(pats.iloc[0].signal_pos)].timestamp())
+    assert "lightweight-charts@4.2.3" in page
