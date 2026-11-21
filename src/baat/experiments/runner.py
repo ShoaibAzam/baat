@@ -18,7 +18,10 @@ For every combination it reports:
   profitable (does it work throughout, or only in one stretch?);
 - the share of random-entry runs (same risk and costs) that did as well;
 - the Deflated Sharpe Ratio, using the number of trials ever logged for this
-  symbol/split, not just this run;
+  symbol/split (all listed symbols together), not just this run;
+- with several symbols, a summary of each combination across coins
+  (share of coins profitable, median return), since an edge that only
+  shows up on one coin is probably luck;
 - how its parameter neighbours did (one grid step away): a real effect
   shouldn't vanish when a parameter moves a little.
 
@@ -60,6 +63,8 @@ class Experiment:
     directions: list = field(default_factory=lambda: ["both"])
     split: str = "train"
     symbol: str = "BTCUSDT"
+    symbols: list = field(default_factory=list)   # several coins; overrides `symbol` when set
+    version: str | None = None        # reference set (None = BAAT_REFERENCE_VERSION or the default)
     folds: int = 4
     warmup: int = 200                 # candles before the evaluation starts (indicator warm-up)
     random_runs: int = 30
@@ -67,16 +72,20 @@ class Experiment:
     budget: float = 10_000.0
     notes: str = ""
 
+    def symbol_list(self) -> list[str]:
+        return list(self.symbols) or [self.symbol]
+
 
 @dataclass
 class ExperimentResult:
     experiment: Experiment
     table: pd.DataFrame               # one row per combination, ranked
     folds: pd.DataFrame               # one row per combination per fold
-    walk_forward: pd.DataFrame        # one row per timeframe
+    walk_forward: pd.DataFrame        # one row per (symbol and) timeframe
     equity: dict                      # label -> equity Series (full period)
-    buy_hold: dict                    # timeframe -> buy-and-hold equity Series
+    buy_hold: dict                    # timeframe (or "SYMBOL tf") -> buy-and-hold equity Series
     n_trials_total: int
+    by_combination: pd.DataFrame = field(default_factory=pd.DataFrame)  # across symbols
 
 
 class Precomputed:
@@ -157,6 +166,7 @@ def neighbour_stats(table: pd.DataFrame, grid: dict) -> pd.DataFrame:
     one parameter by one step of its grid values.
     """
     keys = [k for k, v in grid.items() if len(v) > 1]
+    same = [c for c in ("symbol", "tf", "risk", "direction") if c in table]
     med, pos, cnt = [], [], []
     for _, row in table.iterrows():
         rets = []
@@ -165,8 +175,9 @@ def neighbour_stats(table: pd.DataFrame, grid: dict) -> pd.DataFrame:
             i = vals.index(row[f"p_{k}"])
             for j in (i - 1, i + 1):
                 if 0 <= j < len(vals):
-                    mask = ((table["tf"] == row["tf"]) & (table["risk"] == row["risk"])
-                            & (table["direction"] == row["direction"]) & (table[f"p_{k}"] == vals[j]))
+                    mask = table[f"p_{k}"] == vals[j]
+                    for c in same:
+                        mask &= table[c] == row[c]
                     for other in keys:
                         if other != k:
                             mask &= table[f"p_{other}"] == row[f"p_{other}"]
@@ -178,6 +189,31 @@ def neighbour_stats(table: pd.DataFrame, grid: dict) -> pd.DataFrame:
                          "neighbours_profitable": pos}, index=table.index)
 
 
+def symbol_summary(table: pd.DataFrame) -> pd.DataFrame:
+    """One row per combination across symbols: does it work on most coins?
+
+    A setting that only works on one coin is far more likely to be luck
+    than one that is profitable on most of them.
+    """
+    if "symbol" not in table or table["symbol"].nunique() < 2:
+        return pd.DataFrame()
+    t = table.assign(_win=table["return"] > 0, _beat=table["return"] > table["buy_hold"])
+    g = t.groupby("combination", sort=False)
+    out = pd.DataFrame({
+        "symbols": g["symbol"].nunique(),
+        "symbols_profitable": g["_win"].mean(),
+        "median_return": g["return"].median(),
+        "worst_return": g["return"].min(),
+        "best_return": g["return"].max(),
+        "median_max_dd": g["max_dd"].median(),
+        "trades": g["trades"].sum(),
+        "median_random_better": g["random_better"].median(),
+        "beat_buy_hold": g["_beat"].mean(),
+    })
+    return (out.sort_values(["symbols_profitable", "median_return"], ascending=False)
+               .reset_index())
+
+
 def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
                    progress: Callable[[str], None] | None = print) -> ExperimentResult:
     say = progress or (lambda *_: None)
@@ -185,16 +221,29 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
     costs = PROFILES[exp.costs]
     combos = expand_grid(exp.grid)
     rows, fold_rows, equity, buy_hold, wf_rows = [], [], {}, {}, []
+    symbols = exp.symbol_list()
+    multi = len(symbols) > 1
 
-    for tf in exp.timeframes:
-        df = load_ohlcv(exp.symbol, tf, split=None if exp.split == "all" else exp.split)
+    for sym, tf in itertools.product(symbols, exp.timeframes):
+        key = f"{sym} {tf}" if multi else tf
+        try:
+            df = load_ohlcv(sym, tf, version=exp.version, split=None if exp.split == "all" else exp.split)
+        except (FileNotFoundError, KeyError, ValueError) as e:
+            if not multi:
+                raise
+            say(f"  {key}: skipped ({e})")
+            continue
         if len(df) <= exp.warmup + exp.folds * 10:
-            raise ValueError(f"Not enough {tf} candles for warm-up and {exp.folds} folds")
+            msg = f"Not enough {key} candles for warm-up and {exp.folds} folds ({len(df)})"
+            if not multi:
+                raise ValueError(msg)
+            say(f"  {msg}: skipped")
+            continue
         bounds = np.linspace(exp.warmup, len(df), exp.folds + 1).astype(int)
         start = df.index[bounds[0]]
         cache = FeatureCache(df)
         bh = buy_and_hold(df, exp.budget, costs, start=start)
-        buy_hold[tf] = bh
+        buy_hold[key] = bh
         bh_folds = [float(bh.iloc[bounds[k + 1] - 1 - bounds[0]] / bh.iloc[bounds[k] - bounds[0]] - 1)
                     if k else float(bh.iloc[bounds[1] - 1 - bounds[0]] / exp.budget - 1)
                     for k in range(exp.folds)]
@@ -209,7 +258,8 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
                 for direction in exp.directions:
                     base = exp.strategy if isinstance(exp.strategy, str) else strat.name
                     args = ", ".join(f"{k}={v}" for k, v in params.items())
-                    label = f"{tf} | {base}({args}) | {risk_name} | {direction}"
+                    combination = f"{tf} | {base}({args}) | {risk_name} | {direction}"
+                    label = f"{sym} | {combination}" if multi else combination
                     full = run_backtest(df, pre, risk=risk, costs=costs, initial_cash=exp.budget,
                                         direction=direction, start=start)
                     m = full.metrics
@@ -221,14 +271,15 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
                                             direction=direction, start=df.index[bounds[k]])
                         fm = fres.metrics
                         fr.append(fm["total_return"])
-                        fold_rows.append({"label": label, "tf": tf, "fold": k + 1,
+                        fold_rows.append({"label": label, "symbol": sym, "tf": tf, "fold": k + 1,
                                           "start": df.index[bounds[k]], "end": df.index[bounds[k + 1] - 1],
                                           "return": fm["total_return"], "trades": fm["trades"],
                                           "buy_hold": bh_folds[k]})
                     rnd = (random_entry_benchmark(df, full, runs=exp.random_runs)
                            if exp.random_runs and m["trades"] else pd.DataFrame())
                     row = {
-                        "label": label, "tf": tf, "strategy": strat.name, "risk": risk_name,
+                        "label": label, "combination": combination, "symbol": sym, "tf": tf,
+                        "strategy": strat.name, "risk": risk_name,
                         "risk_detail": risk.describe(), "direction": direction,
                         **{f"p_{k}": v for k, v in params.items()},
                         "trades": m["trades"], "return": m["total_return"], "max_dd": m["max_drawdown"],
@@ -244,7 +295,7 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
                     rows.append(row)
                     tf_rows.append(row)
                     equity[label] = full.equity
-            say(f"  {tf} {strat.name} {params or ''}: done")
+            say(f"  {key} {strat.name} {params or ''}: done")
 
         # walk-forward selection: pick the best on earlier folds, trade it in the next
         chain, picks = 1.0, []
@@ -254,15 +305,18 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
             picks.append(best["label"])
         bh_chain = float(np.prod([1 + x for x in bh_folds[1:]]) - 1)
         med_chain = float(np.median([np.prod([1 + x for x in r["fold_returns"][1:]]) - 1 for r in tf_rows]))
-        wf_rows.append({"tf": tf, "walk_forward_return": chain - 1, "buy_hold_same_folds": bh_chain,
+        wf_rows.append({"symbol": sym, "tf": tf, "walk_forward_return": chain - 1, "buy_hold_same_folds": bh_chain,
                         "median_combo_same_folds": med_chain, "picks": picks})
 
+    if not rows:
+        raise ValueError(f"No data to test: {symbols} {exp.timeframes} ({exp.split})")
     table = pd.DataFrame(rows)
-    prior = _count_logged(log_path, exp.symbol, exp.split)
+    prior = sum(_count_logged(log_path, s, exp.split) for s in symbols)
     n_total = prior + len(table)
     # Variance of Sharpe across ALL trials (earlier logged ones and this run), so the
     # deflation doesn't depend on how similar this run's combinations happen to be.
-    srs = _logged_sharpes(log_path, exp.symbol, exp.split) + table["sr_daily"].dropna().tolist()
+    srs = ([x for s in symbols for x in _logged_sharpes(log_path, s, exp.split)]
+           + table["sr_daily"].dropna().tolist())
     sr_var = float(np.var(srs, ddof=1)) if len(srs) > 1 else 0.0
     defl = [deflated_sharpe(d, n_trials=n_total, sr_variance=sr_var) for d in table["_daily"]]
     table["psr"] = [d["psr"] for d in defl]
@@ -276,7 +330,7 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
         commit = _git_commit()
         with open(log_path, "a", encoding="utf-8") as f:
             for r in table.to_dict("records"):
-                rec = {"time": now, "commit": commit, "experiment": exp.name, "symbol": exp.symbol,
+                rec = {"time": now, "commit": commit, "experiment": exp.name, "symbol": r["symbol"],
                        "split": exp.split, "label": r["label"], "tf": r["tf"], "strategy": r["strategy"],
                        "params": {k[2:]: v for k, v in r.items() if k.startswith("p_")},
                        "risk": r["risk_detail"], "direction": r["direction"], "trades": r["trades"],
@@ -286,4 +340,4 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
                 f.write(json.dumps(rec, default=float) + "\n")
 
     return ExperimentResult(exp, table.drop(columns=["_daily"]), pd.DataFrame(fold_rows),
-                            pd.DataFrame(wf_rows), equity, buy_hold, n_total)
+                            pd.DataFrame(wf_rows), equity, buy_hold, n_total, symbol_summary(table))

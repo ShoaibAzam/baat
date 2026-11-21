@@ -96,8 +96,10 @@ def load_ohlcv(
     source : ``"reference"`` (default) reads the frozen dataset committed in
         the repo; ``"cache"`` reads whatever has been downloaded to
         ``data/raw`` (cached as parquet under ``data/cache``).
-    split : ``"train"`` or ``"holdout"`` (reference only) restricts to the
-        ranges defined in the manifest. Use the holdout sparingly.
+    split : a split named in the manifest (``"train"``, ``"holdout"``, ...;
+        reference only) restricts to its date range. Use the holdout
+        sparingly. Raises ValueError if the symbol has no candles there
+        (e.g. a coin listed later or delisted earlier).
     start, end : optional bounds (``end`` exclusive); naive values are UTC.
     """
     timeframe_delta(timeframe)  # validates the name
@@ -106,7 +108,13 @@ def load_ohlcv(
         df = _load_reference(symbol, timeframe, version)
         if split is not None:
             lo, hi = split_bounds(split, version)
+            full = df
             df = _slice(df, lo, hi)
+            if df.empty:
+                have = f"{full.index[0]:%Y-%m-%d} to {full.index[-1]:%Y-%m-%d}" if len(full) else "nothing"
+                raise ValueError(f"{symbol} has no {timeframe} candles in split {split!r} "
+                                 f"({lo:%Y-%m-%d} to {hi:%Y-%m-%d}) of reference {version}; "
+                                 f"its data covers {have}")
     elif source == "cache":
         if split is not None:
             raise ValueError("split only applies to source='reference'")

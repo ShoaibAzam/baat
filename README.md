@@ -66,6 +66,45 @@ load_ohlcv("BTCUSDT", "4h", split="holdout")    # final checks only
 load_ohlcv("BTCUSDT", "5m")                     # any other timeframe is resampled from 1m
 ```
 
+### Many coins and years: the Hugging Face dataset
+
+[rogerdehe/klines-binance](https://huggingface.co/datasets/rogerdehe/klines-binance)
+is a third-party copy of Binance klines: USDT perpetual futures from 2020-05
+(delisted coins included, plus funding rates for many) and spot from 2017-08
+to 2025-05. One command turns it into a reference set in the same format as
+v1:
+
+```bash
+pip install -e ".[hf]"
+```
+
+```bash
+python scripts/import_hf_klines.py --symbols BTCUSDT --market spot --check-only --compare-v1
+```
+
+```bash
+python scripts/import_hf_klines.py --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT --compare-v1
+```
+
+- The first command writes nothing: it checks the dataset against v1 (which
+  came straight from Binance) over Feb to Nov 2025. Expect "matches v1"
+  before trusting it.
+- The second writes `data/reference/v2/` (futures, 1m plus 5m/15m/1h/4h/1d,
+  about 100-150 MB per coin; `--timeframe 15m` is ~15x smaller). Files are
+  downloaded once to `data/raw/hf/` and reused. The parquet files stay out of
+  git; `MANIFEST.json` (checksums, splits, gaps per coin) can be committed.
+- Default splits: `train` 2020 to 2023, `validation` 2024 to Jan 2025,
+  `seen` Feb to Nov 2025 (the v1 period, already looked at), `holdout` Dec
+  2025 on. `--split NAME=START:END` replaces them.
+- **Limit:** the dataset has no taker-buy volume, so CVD, taker buy ratio and
+  the "flow" confluence category are unavailable (they read as "not met");
+  everything else works.
+
+Then use it with `BAAT_REFERENCE_VERSION=v2` (PowerShell:
+`$env:BAAT_REFERENCE_VERSION="v2"`), or `--version v2` in
+`run_experiment.py`. Every script takes `--symbol` and any split name, and an
+experiment can run on several coins at once (see Experiments).
+
 ### Adding more data (manual downloads)
 
 1. **Download** Binance spot monthly **1m** klines (other timeframes are built
@@ -569,6 +608,17 @@ EXPERIMENT = Experiment(
     risks={"vol25": Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None)},
     timeframes=["4h", "6h"], directions=["long", "both"], folds=4,
 )
+```
+
+**Several coins:** add `symbols=["BTCUSDT", "ETHUSDT", ...]` to the
+experiment, or override it on the command line. Every combination then runs
+on every coin, and a second table shows each setting across coins (how many
+coins were profitable, median, worst and best return). An edge that only
+shows up on one coin is probably luck. Coins without data in the split are
+skipped with a note.
+
+```bash
+python scripts/run_experiment.py experiments/multi_pattern.py --version v2 --split train --symbols BTCUSDT,ETHUSDT,SOLUSDT
 ```
 
 For every combination the runner reports:

@@ -2,7 +2,11 @@
 
 An experiment file defines `EXPERIMENT = Experiment(...)` (see experiments/).
 Every combination is appended to experiments/trials.jsonl, and the Deflated
-Sharpe Ratio counts all trials ever logged for the same symbol and split.
+Sharpe Ratio counts all trials ever logged for the same symbol(s) and split.
+
+With `symbols=[...]` in the experiment (and a reference set holding those
+coins, e.g. one built by scripts/import_hf_klines.py), every combination runs
+on every coin, and a second table shows how each setting did across coins.
 
 Examples:
     python scripts/run_experiment.py experiments/trend_baseline.py
@@ -28,6 +32,9 @@ def main() -> None:
     p.add_argument("file", type=Path)
     p.add_argument("--top", type=int, default=10, help="rows to print and curves to chart")
     p.add_argument("--random-runs", type=int, help="override the experiment's random runs")
+    p.add_argument("--symbols", help="comma-separated coins, overriding the experiment's (e.g. BTCUSDT,ETHUSDT)")
+    p.add_argument("--version", help="reference set to use, e.g. v2 (default: BAAT_REFERENCE_VERSION or v1)")
+    p.add_argument("--split", help="override the experiment's split (train, validation, ...)")
     p.add_argument("--no-log", action="store_true", help="don't append to the trial log (dry run)")
     p.add_argument("--out", type=Path, default=Path("output") / "experiments")
     p.add_argument("--show", action="store_true")
@@ -36,14 +43,21 @@ def main() -> None:
     exp = runpy.run_path(str(args.file))["EXPERIMENT"]
     if args.random_runs is not None:
         exp.random_runs = args.random_runs
-    print(f"Experiment {exp.name}: {exp.strategy} on {exp.symbol} {exp.timeframes}, split {exp.split}, "
+    if args.symbols:
+        exp.symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    if args.version:
+        exp.version = args.version
+    if args.split:
+        exp.split = args.split
+    coins = ", ".join(exp.symbol_list())
+    print(f"Experiment {exp.name}: {exp.strategy} on {coins} {exp.timeframes}, split {exp.split}, "
           f"{exp.folds} folds")
     if exp.notes:
         print(exp.notes)
     res = run_experiment(exp, log_path=None if args.no_log else DEFAULT_LOG)
     t = res.table
 
-    print(f"\n{len(t)} combinations this run; {res.n_trials_total} trials counted for {exp.symbol}/{exp.split} "
+    print(f"\n{len(t)} combinations this run; {res.n_trials_total} trials counted for {coins} / {exp.split} "
           f"(Deflated Sharpe uses this number).\n")
     show = t.head(args.top).copy()
     fmt = pd.DataFrame({
@@ -58,11 +72,26 @@ def main() -> None:
         "DSR": show["dsr"].map(lambda x: "-" if pd.isna(x) else f"{x:.2f}"),
     })
     print(fmt.to_string(index=False))
-    for tf, bh in res.buy_hold.items():
-        print(f"\nBuy and hold {tf}: {bh.iloc[-1] / exp.budget - 1:+.1%}")
+    if len(res.by_combination):
+        s = res.by_combination.head(args.top)
+        print("\nAcross coins (an edge should show up on most of them, not just one):")
+        print(pd.DataFrame({
+            "combination": s["combination"],
+            "coins +": (s["symbols_profitable"] * s["symbols"]).round().astype(int).astype(str)
+                       + "/" + s["symbols"].astype(str),
+            "median return": s["median_return"].map("{:+.1%}".format),
+            "worst": s["worst_return"].map("{:+.1%}".format),
+            "best": s["best_return"].map("{:+.1%}".format),
+            "beat buy & hold": s["beat_buy_hold"].map("{:.0%}".format),
+            "trades": s["trades"],
+        }).to_string(index=False))
+    print()
+    for key, bh in res.buy_hold.items():
+        print(f"Buy and hold {key}: {bh.iloc[-1] / exp.budget - 1:+.1%}")
     print("\nWalk-forward (pick the best on earlier folds, trade it in the next):")
     for w in res.walk_forward.itertuples():
-        print(f"  {w.tf}: {w.walk_forward_return:+.1%} vs buy-and-hold {w.buy_hold_same_folds:+.1%} "
+        where = f"{w.symbol} {w.tf}" if len(exp.symbol_list()) > 1 else w.tf
+        print(f"  {where}: {w.walk_forward_return:+.1%} vs buy-and-hold {w.buy_hold_same_folds:+.1%} "
               f"and median combination {w.median_combo_same_folds:+.1%} over the same folds")
 
     best = t.iloc[0]
@@ -77,6 +106,8 @@ def main() -> None:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     t.to_csv(args.out / f"{exp.name}-{stamp}.csv", index=False)
     res.folds.to_csv(args.out / f"{exp.name}-{stamp}-folds.csv", index=False)
+    if len(res.by_combination):
+        res.by_combination.to_csv(args.out / f"{exp.name}-{stamp}-by-coin.csv", index=False)
     fig = go.Figure()
     for tf, bh in res.buy_hold.items():
         fig.add_trace(go.Scatter(x=bh.index, y=bh, name=f"Buy and hold {tf}", line=dict(dash="dash", width=1.5)))

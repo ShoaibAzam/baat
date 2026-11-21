@@ -79,3 +79,78 @@ def read_hf_frame(tmp_path, seed):
     p = tmp_path / f"f{seed}.parquet"
     hf_style(n=3000, seed=seed).to_parquet(p)
     return read_hf_parquet(p)
+
+
+def test_multi_symbol_experiment(tmp_path, monkeypatch):
+    from baat.experiments import Experiment, run_experiment
+    monkeypatch.setenv("BAAT_DATA_DIR", str(tmp_path))
+    frames = {}
+    for i, sym in enumerate(["AAAUSDT", "BBBUSDT", "CCCUSDT"]):
+        p = tmp_path / f"{sym}.parquet"
+        hf_style(n=1500 if sym != "CCCUSDT" else 60, freq="1h", seed=i + 3).to_parquet(p)
+        frames[sym] = read_hf_parquet(p)
+    write_reference(frames, "v8", {"train": ("2024-01-01", "2024-04-01")}, timeframes=("1h", "4h"),
+                    base_timeframe="1h", local_only=True, log=lambda *_: None)
+    log = tmp_path / "trials.jsonl"
+    exp = Experiment(name="m", strategy="donchian_breakout", grid={"entry": [20, 40], "exit": [10]},
+                     symbols=["AAAUSDT", "BBBUSDT", "CCCUSDT"], version="v8", timeframes=["1h"],
+                     directions=["both"], folds=3, warmup=50, random_runs=2)
+    said = []
+    res = run_experiment(exp, log_path=log, progress=said.append)
+    t = res.table
+    assert set(t["symbol"]) == {"AAAUSDT", "BBBUSDT"}          # CCC is too short: skipped, not fatal
+    assert any("CCCUSDT" in s and "skipped" in s for s in said)
+    assert t["label"].str.startswith(("AAAUSDT |", "BBBUSDT |")).all() and len(t) == 4
+    assert set(res.buy_hold) == {"AAAUSDT 1h", "BBBUSDT 1h"} and len(res.walk_forward) == 2
+    s = res.by_combination
+    assert len(s) == 2 and (s["symbols"] == 2).all()
+    row = s.iloc[0]
+    rets = t.loc[t["combination"] == row["combination"], "return"]
+    assert row["median_return"] == pytest.approx(rets.median())
+    assert row["symbols_profitable"] == pytest.approx((rets > 0).mean())
+    logged = [json.loads(x) for x in log.read_text().splitlines()]
+    assert {r["symbol"] for r in logged} == {"AAAUSDT", "BBBUSDT"}
+    # the neighbour check compares settings on the same coin only
+    assert (t["neighbours"] == 1).all()
+    # a second run counts the first run's trials on both coins
+    assert run_experiment(exp, log_path=log, progress=None).n_trials_total == 8
+
+
+def test_clean_and_compare(tmp_path):
+    from baat.data.hf import clean_candles, compare_frames
+    p = tmp_path / "a.parquet"
+    hf_style(n=500, seed=4).to_parquet(p)
+    df = read_hf_parquet(p)
+    bad = df.copy()
+    bad.iloc[3, bad.columns.get_loc("low")] = bad["high"].iloc[3] * 2
+    bad.iloc[7, bad.columns.get_loc("close")] = np.nan
+    clean, report = clean_candles(bad)
+    assert len(clean) == 498 and report["ohlc_inconsistent"] == 1 and report["nan"] == 1
+    same = compare_frames(df, df)
+    assert same["identical_close_share"] == 1 and same["close_diff_max"] == 0
+    shifted = df.drop(df.index[:10]).assign(close=lambda d: d["close"] * 1.001)
+    c = compare_frames(shifted, df)
+    assert c["common_rows"] == 490 and c["close_diff_median"] == pytest.approx(0.001)
+
+
+def test_import_script_from_dir(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    src = tmp_path / "src" / "futures" / "1h"
+    src.mkdir(parents=True)
+    hf_style(n=3000, freq="1h", seed=5, start="2023-10-01").to_parquet(src / "AAA_USDT_USDT.parquet")
+    hf_style(n=500, freq="1h", seed=6, start="2023-10-01").to_parquet(src / "BBB_USDT_USDT.parquet")
+    env = {**__import__("os").environ, "BAAT_DATA_DIR": str(tmp_path / "data")}
+    run = subprocess.run([sys.executable, "scripts/import_hf_klines.py", "--symbols", "AAAUSDT,BBBUSDT,CCCUSDT",
+                          "--from-dir", str(tmp_path / "src"), "--timeframe", "1h", "--version", "v7"],
+                         capture_output=True, text=True, env=env)
+    assert run.returncode == 0, run.stderr
+    assert "CCCUSDT" in run.stdout and "not found" in run.stdout
+    m = json.loads((tmp_path / "data" / "reference" / "v7" / "MANIFEST.json").read_text())
+    assert m["symbols"] == ["AAAUSDT", "BBBUSDT"] and m["base_timeframe"] == "1h"
+    assert list(m["splits"]) == ["train", "validation"]          # data ends 2024-02: later splits left out
+    assert m["splits"]["train"]["start"].startswith("2023-10-01")  # clipped to the data
+    monkeypatch.setenv("BAAT_DATA_DIR", str(tmp_path / "data"))
+    assert len(load_ohlcv("AAAUSDT", "4h", version="v7", split="validation")) > 0
+    with pytest.raises(ValueError, match="no 4h candles in split 'validation'"):
+        load_ohlcv("BBBUSDT", "4h", version="v7", split="validation")   # BBB ends in 2023

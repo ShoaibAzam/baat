@@ -94,3 +94,52 @@ def download_hf(symbols, market: str = "futures", timeframe: str = "1m", dest: P
         out[sym] = {"ohlcv": Path(p), "funding": Path(fp) if fp else None}
         log(f"  {sym}: {Path(p).name}" + (" + funding" if fp else ""))
     return out
+
+
+def clean_candles(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Drop rows that break the candle rules (NaNs, low above open/close, ...).
+
+    Returns the cleaned frame and counts of what was dropped, so a third-party
+    file with a few bad rows can still be used, and the damage is reported.
+    """
+    cols = [c for c in ("open", "high", "low", "close", "volume") if c in df]
+    bad = {
+        "nan": df[cols].isna().any(axis=1),
+        "non_positive_price": (df[["open", "high", "low", "close"]] <= 0).any(axis=1),
+        "ohlc_inconsistent": ((df["low"] > df[["open", "close"]].min(axis=1))
+                              | (df["high"] < df[["open", "close"]].max(axis=1))),
+        "negative_volume": df["volume"] < 0,
+    }
+    drop = pd.Series(False, index=df.index)
+    report = {}
+    for name, mask in bad.items():
+        mask = mask & ~drop
+        report[name] = int(mask.sum())
+        drop |= mask
+    return df[~drop], report
+
+
+def compare_frames(new: pd.DataFrame, ref: pd.DataFrame) -> dict:
+    """How closely two candle frames agree where they overlap (same timeframe).
+
+    Price differences are relative to the reference close; volume as a ratio.
+    Spot vs futures prices differ by the basis (typically a few hundredths of
+    a percent), so compare like with like for a strict check.
+    """
+    common = new.index.intersection(ref.index)
+    lo, hi = max(new.index.min(), ref.index.min()), min(new.index.max(), ref.index.max())
+    out = {"overlap_start": lo, "overlap_end": hi, "common_rows": len(common),
+           "only_in_reference": int(((ref.index >= lo) & (ref.index <= hi)).sum()) - len(common),
+           "only_in_new": int(((new.index >= lo) & (new.index <= hi)).sum()) - len(common)}
+    if not len(common):
+        return out
+    a, b = new.loc[common], ref.loc[common]
+    for col in ("open", "high", "low", "close"):
+        d = ((a[col] - b[col]).abs() / b[col])
+        out[f"{col}_diff_median"] = float(d.median())
+        out[f"{col}_diff_max"] = float(d.max())
+    out["close_diff_p99"] = float(((a["close"] - b["close"]).abs() / b["close"]).quantile(0.99))
+    ratio = (a["volume"] / b["volume"]).replace([float("inf")], float("nan")).dropna()
+    out["volume_ratio_median"] = float(ratio.median()) if len(ratio) else float("nan")
+    out["identical_close_share"] = float((a["close"] == b["close"]).mean())
+    return out

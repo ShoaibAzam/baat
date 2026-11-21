@@ -11,12 +11,48 @@ Tags used below:
 
 ## Next up
 
-1. Owner downloads more 1m data (BTCUSDT 2020+, plus other liquid pairs) and
-   builds a v2 reference set (see README, "Adding more data")
+1. Owner runs `scripts/import_hf_klines.py` (check against v1 first) to build
+   v2 with several coins from 2020 (see README, "Many coins and years")
 2. Owner reviews the pattern and trade galleries and saves labels in `experiments/labels/`
 3. Tune detectors against the labels; add a loader for futures funding / open-interest data once downloaded
 4. Validate the strategies on v2 with the experiment runner, then one holdout check
 5. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-21: Many coins and years (Hugging Face dataset), multi-coin experiments
+
+The Hugging Face dataset `rogerdehe/klines-binance` covers what was missing:
+USDT futures 2020-05 to 2026-07 for many coins (delisted ones included),
+spot 2017-08 to 2025-05, and funding rates. It is a third-party copy and has
+no taker-buy volume, so it is checked against v1 before use and the order-flow
+blocks are simply unavailable on it. Its files could not be downloaded from
+this development environment, so the import was tested on files shaped like
+the dataset's; the owner runs the v1 comparison locally first.
+
+### Added
+- `scripts/import_hf_klines.py`: downloads chosen coins (`pip install -e ".[hf]"`),
+  drops and reports bad rows, counts gaps, optionally compares BTCUSDT with v1
+  (`--compare-v1`, `--check-only`), and writes a local-only reference set with
+  named splits (train / validation / seen / holdout by default) and funding files.
+- `baat.data.hf`: dataset paths, `read_hf_parquet`, `read_hf_funding`,
+  `download_hf`, `clean_candles`, `compare_frames`.
+- `reference.write_reference`: one write-once set for several symbols, any
+  splits, gaps per symbol in the manifest; `build_reference.py` uses it too.
+- Experiments on several coins: `Experiment(symbols=[...], version=...)`, and
+  `--symbols`, `--version`, `--split` in `run_experiment.py`. Labels, trial
+  log records and walk-forward rows carry the coin; a cross-coin table
+  (`ExperimentResult.by_combination`, `symbol_summary`) shows how many coins
+  each setting made money on. Grid neighbours are compared on the same coin.
+- Every script accepts any split name in the manifest.
+
+### Changed
+- Data without taker volume: `taker_buy_ratio` and `cvd` give NaN (their
+  conditions are false) instead of failing; springs skip the taker check.
+- `load_ohlcv(..., split=...)` raises a clear error when a coin has no
+  candles in that split (listed later or delisted earlier).
+- The Deflated Sharpe trial count for a multi-coin run adds up the trials
+  logged for all its coins.
 
 ---
 
