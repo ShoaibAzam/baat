@@ -435,7 +435,12 @@ python scripts/run_experiment.py experiments/multi_pattern.py
 ```bash
 python scripts/explore.py --strategy multi_pattern --tf 15m --zones
 python scripts/explore.py --patterns-only --pattern-tf 4h --pattern all
+python scripts/explore.py --strategy multi_pattern --symbol ETHUSDT --split train --start 2022-01-01 --end 2022-04-01 --zones
 ```
+
+On long data (v2) use `--start/--end` to show a few months: the backtest
+still runs on the whole split (so trades match the experiment), and only the
+window is drawn, which keeps the page small enough to open quickly.
 
 A TradingView-style page (TradingView's open-source Lightweight Charts):
 - **timeframe buttons** (1d, 4h, 1h, 15m, 5m, and 1m around each trade)

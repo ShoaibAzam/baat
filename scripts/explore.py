@@ -7,6 +7,7 @@ click any trade or pattern in the side list to jump to it.
 
 Examples:
     python scripts/explore.py --strategy multi_pattern --tf 15m
+    python scripts/explore.py --strategy multi_pattern --symbol ETHUSDT --split train --start 2022-01-01 --end 2022-04-01
     python scripts/explore.py --file strategies/example_mtf_confluence.py --tf 15m --zones
     python scripts/explore.py --patterns-only --pattern-tf 4h --pattern all
     python scripts/explore.py --strategy multi_pattern --tf 15m --inline-js lightweight-charts.standalone.production.js
@@ -61,13 +62,26 @@ def main() -> None:
     p.add_argument("--zones", action="store_true", help="also draw confluence zones (on the pattern timeframe)")
     p.add_argument("--minute-hours", type=float, default=12, help="hours of 1m candles around each trade")
     p.add_argument("--inline-js", type=Path, help="embed this Lightweight Charts file (offline use)")
+    p.add_argument("--start", help="show from this date (YYYY-MM-DD); the backtest still runs on the whole split")
+    p.add_argument("--end", help="show up to this date (exclusive)")
     p.add_argument("--out", type=Path)
     add_risk_args(p)
     args = p.parse_args()
 
     split = None if args.split == "all" else args.split
-    frames = {tf: load_ohlcv(args.symbol, tf, split=split) for tf in VIEW_TFS}
-    df = frames[args.tf] if args.tf in frames else load_ohlcv(args.symbol, args.tf, split=split)
+    lo = pd.Timestamp(args.start, tz="UTC") if args.start else None
+    hi = pd.Timestamp(args.end, tz="UTC") if args.end else None
+
+    def window(d: pd.DataFrame) -> pd.DataFrame:
+        return d[((d.index >= lo) if lo is not None else True) & ((d.index < hi) if hi is not None else True)]
+
+    full = {tf: load_ohlcv(args.symbol, tf, split=split) for tf in VIEW_TFS}
+    frames = {tf: window(d) for tf, d in full.items()}
+    if any(d.empty for d in frames.values()):
+        raise SystemExit(f"No candles between {args.start} and {args.end} in split {args.split!r}")
+    if sum(len(d) for d in frames.values()) > 400_000:
+        print("Note: a long window makes a large page; --start/--end (a few months) keeps it quick to open.")
+    df = full[args.tf] if args.tf in full else load_ohlcv(args.symbol, args.tf, split=split)
     trades, params, name = None, {}, "patterns"
     if not args.patterns_only:
         strat = runpy.run_path(str(args.file))["strategy"] if args.file else ALL[args.strategy](**parse(args.param))
@@ -81,10 +95,15 @@ def main() -> None:
         res = run_backtest(df, strat, risk=risk, direction=args.direction,
                            start=df.index[min(500, len(df) - 1)])
         trades = res.trades
-        print(f"{name}: {res.metrics['trades']} trades, return {res.metrics['total_return']:+.1%}")
+        print(f"{name}: {res.metrics['trades']} trades, return {res.metrics['total_return']:+.1%} "
+              f"over the whole split")
+        if lo is not None or hi is not None:
+            trades = trades[((trades["entry_time"] >= lo) if lo is not None else True)
+                            & ((trades["entry_time"] < hi) if hi is not None else True)].reset_index(drop=True)
+            print(f"{len(trades)} of them start in the window shown")
         # 1m candles only around trades (the full 1m history would make the page huge)
         if len(trades):
-            m1 = load_ohlcv(args.symbol, "1m", split=split)
+            m1 = window(load_ohlcv(args.symbol, "1m", split=split))
             pad = pd.Timedelta(hours=args.minute_hours)
             keep = pd.Series(False, index=m1.index)
             for t in trades.itertuples():
@@ -94,7 +113,7 @@ def main() -> None:
     ptf = args.pattern_tf or params.get("setup_tf", "4h")
     fam = args.pattern or params.get("families") or params.get("setup_family", "all")
     fams = ALL_FAMILIES if fam == "all" else [f.strip() for f in fam.split(",")]
-    pdf = frames.get(ptf) if ptf in frames else load_ohlcv(args.symbol, ptf, split=split)
+    pdf = frames.get(ptf) if ptf in frames else window(load_ohlcv(args.symbol, ptf, split=split))
     swings = zigzag(pdf, k_atr=args.k_atr)
     pats = combine([detect(pdf, f, swings=swings) for f in fams])
     zones = compute(pdf, "confluence_zones", lookback=180) if args.zones else None
@@ -105,7 +124,9 @@ def main() -> None:
                           patterns=pats, pattern_frame=pdf, pattern_tf=ptf, trades=trades, zones=zones,
                           zones_tf=ptf, subtitle=sub,
                           inline_js=args.inline_js.read_text(encoding="utf-8") if args.inline_js else None)
-    out = args.out or Path("output") / f"explore-{name.replace('@', '_').replace('+', '_')}-{args.tf}.html"
+    stamp = f"-{args.start or 'start'}_{args.end or 'end'}" if (args.start or args.end) else ""
+    out = args.out or (Path("output") / f"explore-{args.symbol}-{name.replace('@', '_').replace('+', '_')}"
+                                        f"-{args.tf}-{args.split}{stamp}.html")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8")
     print(f"Explorer: {out} ({out.stat().st_size / 1e6:.1f} MB)")

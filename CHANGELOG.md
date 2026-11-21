@@ -45,6 +45,9 @@ the dataset's; the owner runs the v1 comparison locally first.
   (`ExperimentResult.by_combination`, `symbol_summary`) shows how many coins
   each setting made money on. Grid neighbours are compared on the same coin.
 - Every script accepts any split name in the manifest.
+- `explore.py --start/--end`: draw only a window of a long split (the backtest
+  still covers the whole split); the default file name now includes the coin,
+  split and window.
 
 ### Changed
 - Data without taker volume: `taker_buy_ratio` and `cvd` give NaN (their
