@@ -69,11 +69,21 @@ def download_hf(symbols, market: str = "futures", timeframe: str = "1m", dest: P
     {symbol: {"ohlcv": path, "funding": path or None}}. Missing pairs are
     reported and skipped.
     """
+    import sys
     try:
         from huggingface_hub import hf_hub_download
-        from huggingface_hub.utils import EntryNotFoundError
     except ImportError as e:  # pragma: no cover - depends on the user's environment
-        raise SystemExit("This needs huggingface_hub: pip install huggingface_hub") from e
+        raise SystemExit(
+            f"Could not import huggingface_hub ({type(e).__name__}: {e}).\n"
+            f"This Python is {sys.executable}; install it for this one with:\n"
+            f"  {sys.executable} -m pip install huggingface_hub") from e
+    try:   # where the "file not in the repo" error lives differs between versions
+        from huggingface_hub.errors import EntryNotFoundError
+    except ImportError:  # pragma: no cover
+        try:
+            from huggingface_hub.utils import EntryNotFoundError
+        except ImportError:
+            EntryNotFoundError = FileNotFoundError
     from .load import data_dir
 
     dest = Path(dest) if dest else data_dir() / "raw" / "hf"
