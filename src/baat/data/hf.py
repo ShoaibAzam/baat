@@ -1,7 +1,7 @@
 """Binance klines from the Hugging Face dataset ``rogerdehe/klines-binance``.
 
 Layout (from the dataset card): ``{market}/{timeframe}/{PAIR}.parquet`` with
-markets ``spot`` (2017-08 to 2025-05, pairs like ``BTC_USDT``) and
+markets ``spot`` (pairs like ``BTC_USDT``; BTCUSDT runs 2020-01 to late 2026 as of 2026-11) and
 ``futures`` (USDT perpetuals, 2020-05 to 2026-07, pairs like
 ``BTC_USDT_USDT``, delisted pairs included), timeframes 1m to 1d. Columns:
 ``date`` (UTC candle open), ``open, high, low, close, volume``. Some futures
@@ -13,6 +13,7 @@ order-flow indicators (CVD, taker buy ratio) are unavailable on it.
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .schema import conform
@@ -143,13 +144,19 @@ def compare_frames(new: pd.DataFrame, ref: pd.DataFrame) -> dict:
            "only_in_new": int(((new.index >= lo) & (new.index <= hi)).sum()) - len(common)}
     if not len(common):
         return out
-    a, b = new.loc[common], ref.loc[common]
+    # compare plain arrays on the shared timestamps: no index alignment involved,
+    # so differences in index precision or pandas version can't get in the way
+    a = new[~new.index.duplicated()].reindex(common)
+    b = ref[~ref.index.duplicated()].reindex(common)
     for col in ("open", "high", "low", "close"):
-        d = ((a[col] - b[col]).abs() / b[col])
-        out[f"{col}_diff_median"] = float(d.median())
-        out[f"{col}_diff_max"] = float(d.max())
-    out["close_diff_p99"] = float(((a["close"] - b["close"]).abs() / b["close"]).quantile(0.99))
-    ratio = (a["volume"] / b["volume"]).replace([float("inf")], float("nan")).dropna()
-    out["volume_ratio_median"] = float(ratio.median()) if len(ratio) else float("nan")
-    out["identical_close_share"] = float((a["close"] == b["close"]).mean())
+        x, y = a[col].to_numpy(float), b[col].to_numpy(float)
+        d = np.abs(x - y) / y
+        out[f"{col}_diff_median"] = float(np.nanmedian(d))
+        out[f"{col}_diff_max"] = float(np.nanmax(d))
+        if col == "close":
+            out["close_diff_p99"] = float(np.nanquantile(d, 0.99))
+            out["identical_close_share"] = float(np.mean(x == y))
+    va, vb = a["volume"].to_numpy(float), b["volume"].to_numpy(float)
+    ok = vb > 0
+    out["volume_ratio_median"] = float(np.median(va[ok] / vb[ok])) if ok.any() else float("nan")
     return out

@@ -21,7 +21,7 @@ Splits: by default futures data is cut into
     validation  2024-01-01 to 2025-02-01   check what survived training
     seen        2025-02-01 to 2025-12-01   the v1 period: already looked at, so not a fair test
     holdout     2025-12-01 to the end      touch rarely; the honest final test
-(spot ends in 2025-05, so spot has no holdout by default). --split NAME=START:END
+(spot uses the same dates, with train starting as early as its data). --split NAME=START:END
 replaces them all; an empty START or END means the start or end of the data.
 
 The dataset has no taker-buy volume, so the order-flow blocks (CVD, taker buy
@@ -45,8 +45,8 @@ STORE = ["1m", "5m", "15m", "1h", "4h", "1d"]
 DEFAULT_SPLITS = {
     "futures": {"train": ("2020-01-01", "2024-01-01"), "validation": ("2024-01-01", "2025-02-01"),
                 "seen": ("2025-02-01", "2025-12-01"), "holdout": ("2025-12-01", "")},
-    "spot": {"train": ("2017-01-01", "2023-01-01"), "validation": ("2023-01-01", "2025-02-01"),
-             "seen": ("2025-02-01", "")},
+    "spot": {"train": ("2017-01-01", "2024-01-01"), "validation": ("2024-01-01", "2025-02-01"),
+             "seen": ("2025-02-01", "2025-12-01"), "holdout": ("2025-12-01", "")},
 }
 
 
@@ -91,7 +91,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbols", required=True, help="comma-separated, e.g. BTCUSDT,ETHUSDT,SOLUSDT")
     p.add_argument("--market", default="futures", choices=MARKETS,
-                   help="futures: USDT perpetuals 2020-2026 incl. delisted coins; spot: 2017 to 2025-05")
+                   help="futures: USDT perpetuals from 2020 incl. delisted coins; spot: from 2017-2020 depending on the coin")
     p.add_argument("--timeframe", default="1m",
                    help="finest timeframe to import (1m is the most flexible; 15m is ~15x smaller)")
     p.add_argument("--timeframes", help=f"timeframes to store (default: those of {','.join(STORE)} "

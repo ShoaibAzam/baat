@@ -70,8 +70,8 @@ load_ohlcv("BTCUSDT", "5m")                     # any other timeframe is resampl
 
 [rogerdehe/klines-binance](https://huggingface.co/datasets/rogerdehe/klines-binance)
 is a third-party copy of Binance klines: USDT perpetual futures from 2020-05
-(delisted coins included, plus funding rates for many) and spot from 2017-08
-to 2025-05. One command turns it into a reference set in the same format as
+(delisted coins included, plus funding rates for many) and spot (BTCUSDT
+from 2020-01 to late 2026). One command turns it into a reference set in the same format as
 v1:
 
 ```bash
