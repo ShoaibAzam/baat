@@ -101,7 +101,7 @@ def main() -> None:
     p.add_argument("--filter", type=Path)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="15m")
-    p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
+    p.add_argument("--split", default="train", help="a split from the reference manifest (train, holdout, ...) or all")
     p.add_argument("--direction", default="both", choices=["both", "long", "short"])
     p.add_argument("--context-tf", help="context timeframe (default: the strategy's setup_tf, else 4h)")
     p.add_argument("--pattern", help="pattern families to show for context, comma-separated "

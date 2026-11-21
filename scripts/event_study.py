@@ -45,7 +45,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
-    p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
+    p.add_argument("--split", default="train", help="a split from the reference manifest (train, holdout, ...) or all")
     p.add_argument("--event", default="all", choices=["all", *EVENTS])
     p.add_argument("--levels", default="pivots", choices=["pivots", "round"])
     p.add_argument("--round-step", type=float, default=1000.0, help="spacing of round numbers")

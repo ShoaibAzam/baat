@@ -129,9 +129,13 @@ def springs(df: pd.DataFrame, range_len: int = 48, max_range_atr: float = 6.0, v
     med_vol = df["volume"].rolling(range_len).median().shift(1)
     quiet = (rng_hi - rng_lo) < max_range_atr * a
     heavy = df["volume"] > vol_mult * med_vol
-    tbr = (df["taker_buy_base"] / df["volume"]) if "taker_buy_base" in df else pd.Series(0.5, index=df.index)
-    spring = quiet & heavy & (df["low"] < rng_lo) & (df["close"] > rng_lo) & (tbr > taker)
-    upthrust = quiet & heavy & (df["high"] > rng_hi) & (df["close"] < rng_hi) & (tbr < 1 - taker)
+    if "taker_buy_base" in df:
+        tbr = df["taker_buy_base"] / df["volume"]
+        buyers, sellers = tbr > taker, tbr < 1 - taker
+    else:                                   # no taker volume in the data: skip that check
+        buyers = sellers = pd.Series(True, index=df.index)
+    spring = quiet & heavy & (df["low"] < rng_lo) & (df["close"] > rng_lo) & buyers
+    upthrust = quiet & heavy & (df["high"] > rng_hi) & (df["close"] < rng_hi) & sellers
     gap = min_gap if min_gap is not None else range_len // 2
     rows = []
     for mask, d, name, edge in [(spring, 1, "spring", rng_lo), (upthrust, -1, "upthrust", rng_hi)]:

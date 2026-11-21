@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+hf = ["huggingface_hub>=0.23"]   # importing the Hugging Face klines dataset
 
 [tool.setuptools.packages.find]
 where = ["src"]

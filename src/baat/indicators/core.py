@@ -122,10 +122,12 @@ def taker_buy_ratio(df: pd.DataFrame, length: int = 1) -> pd.Series:
     """Share of volume where the aggressor was a buyer (0-1), summed over ``length`` candles.
 
     Above 0.5 means buyers were lifting offers more than sellers were hitting
-    bids. Needs the ``taker_buy_base`` column (Binance data has it).
+    bids. Needs the ``taker_buy_base`` column (Binance data has it); without
+    it the result is NaN, so conditions using it are simply never true.
     """
     if "taker_buy_base" not in df.columns:
-        raise ValueError("taker_buy_ratio needs the taker_buy_base column")
+        # data without taker volume (e.g. the Hugging Face dataset): no value, so conditions are False
+        return pd.Series(np.nan, index=df.index, name=f"taker_buy_ratio_{length}")
     buy = df["taker_buy_base"].rolling(length).sum()
     vol = df["volume"].rolling(length).sum()
     return (buy / vol).rename(f"taker_buy_ratio_{length}")

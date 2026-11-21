@@ -35,7 +35,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="5m")
-    p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
+    p.add_argument("--split", default="train", help="a split from the reference manifest (train, holdout, ...) or all")
     p.add_argument("--pattern", default="all", choices=["all", *PATTERNS])
     p.add_argument("--k-atr", type=float, default=3.0, help="ZigZag reversal size in ATR")
     p.add_argument("--target", type=float, default=2.0)

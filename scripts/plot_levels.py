@@ -38,7 +38,7 @@ def main() -> None:
     p.add_argument("--tf", default="1h", help="timeframe, e.g. 15m, 1h, 4h, 1d")
     p.add_argument("--start", help="YYYY-MM-DD (UTC)")
     p.add_argument("--end", help="YYYY-MM-DD (UTC, exclusive)")
-    p.add_argument("--split", choices=["train", "holdout"], help="restrict to a reference split")
+    p.add_argument("--split", help="restrict to a reference split (e.g. train, holdout)")
     p.add_argument("--source", default="reference", choices=["reference", "cache"])
     p.add_argument("--pivot-order", type=int, default=8)
     p.add_argument("--atr-mult", type=float, default=0.15)

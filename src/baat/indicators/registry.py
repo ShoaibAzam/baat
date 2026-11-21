@@ -312,7 +312,9 @@ def _fib(df, k_atr):
           length=0)
 def _cvd(df, length):
     if "taker_buy_base" not in df.columns:
-        raise ValueError("cvd needs the taker_buy_base column")
+        # data without taker volume: no value, so conditions using it are never true
+        nan = pd.Series(float("nan"), index=df.index)
+        return pd.DataFrame({"cvd": nan, "delta": nan})
     delta = 2 * df["taker_buy_base"] - df["volume"]
     cvd = delta.cumsum() if not length else delta.rolling(length).sum()
     return pd.DataFrame({"cvd": cvd, "delta": delta})

@@ -34,7 +34,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
-    p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
+    p.add_argument("--split", default="train", help="a split from the reference manifest (train, holdout, ...) or all")
     p.add_argument("--lookback", type=int, help="candles of history per level set (default: 30 days)")
     p.add_argument("--top", type=int, default=5, help="use the top N levels at each candle")
     p.add_argument("--touch-atr", type=float, default=0.0, help="how close counts as a touch (0 = must trade at the level)")

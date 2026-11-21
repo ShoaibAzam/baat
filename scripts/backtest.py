@@ -79,7 +79,7 @@ def main() -> None:
     p.add_argument("--param", action="append", metavar="NAME=VALUE", help="strategy parameter, repeatable")
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--tf", default="1h")
-    p.add_argument("--split", default="train", choices=["train", "holdout", "all"])
+    p.add_argument("--split", default="train", help="a split from the reference manifest (train, holdout, ...) or all")
     p.add_argument("--profile", default="binance_usdm", choices=sorted(PROFILES), help="fees and exchange rules")
     p.add_argument("--direction", default="both", choices=["both", "long", "short"])
     p.add_argument("--budget", type=float, default=10_000)

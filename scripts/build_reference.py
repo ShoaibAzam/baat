@@ -20,22 +20,14 @@ stored one.
 """
 
 import argparse
-import json
-from datetime import datetime, timezone
 
 import pandas as pd
 
 from baat.cli import setup_console
-from baat.data import read_kline_files, resample, validate_ohlcv
-from baat.data.download import sha256_of
-from baat.data.reference import MANIFEST, reference_dir
+from baat.data import read_kline_files, validate_ohlcv
+from baat.data.reference import write_reference
 
 TIMEFRAMES = ["1m", "15m", "1h", "4h", "1d"]
-GITHUB_LIMIT_MB = 95   # GitHub rejects files over 100 MB
-
-
-def iso(ts: pd.Timestamp) -> str:
-    return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def main() -> None:
@@ -53,10 +45,6 @@ def main() -> None:
                    help="accept missing candles (e.g. exchange outages) instead of failing")
     args = p.parse_args()
 
-    out = reference_dir(args.version)
-    if out.exists():
-        raise SystemExit(f"{out} already exists. Reference versions are write-once; pick a new version.")
-
     m1 = read_kline_files(sorted(args.files))
     validate_ohlcv(m1, "1m", allow_gaps=args.allow_gaps)
     start = m1.index.min()
@@ -64,47 +52,16 @@ def main() -> None:
     holdout = pd.Timestamp(args.holdout_start, tz="UTC")
     if not start < holdout < end:
         raise SystemExit(f"holdout start {holdout} is outside the data range {start} - {end}")
-
-    out.mkdir(parents=True)
-    files = {}
-    if args.local_only:
-        (out / ".gitignore").write_text("*.parquet\n", encoding="utf-8")
-    for tf in [t.strip() for t in args.timeframes.split(",") if t.strip()]:
-        df = m1 if tf == "1m" else resample(m1, tf)
-        validate_ohlcv(df, tf, allow_gaps=args.allow_gaps)
-        name = f"{args.symbol}-{tf}.parquet"
-        path = out / name
-        df.to_parquet(path, compression="zstd")
-        files[name] = {
-            "symbol": args.symbol,
-            "timeframe": tf,
-            "rows": len(df),
-            "first_open": iso(df.index.min()),
-            "last_open": iso(df.index.max()),
-            "bytes": path.stat().st_size,
-            "sha256": sha256_of(path),
-        }
-        print(f"  {name}: {len(df):,} rows, {path.stat().st_size / 1e6:.2f} MB")
-        if path.stat().st_size / 1e6 > GITHUB_LIMIT_MB and not args.local_only:
-            print(f"  WARNING: {name} is too large for GitHub; rebuild with --local-only "
-                  "or leave this timeframe out of --timeframes")
-
-    manifest = {
-        "version": args.version,
-        "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "source": "Binance spot klines (data.binance.vision), 1m; other timeframes resampled from 1m",
-        "symbols": [args.symbol],
-        "columns": list(m1.columns),
-        "splits": {
-            "train": {"start": iso(start), "end": iso(holdout)},
-            "holdout": {"start": iso(holdout), "end": iso(end)},
-        },
-        "notes": "Write-once. Tune on 'train'; touch 'holdout' only to evaluate a near-final strategy.",
-        "local_only": bool(args.local_only),
-        "files": files,
-    }
-    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {out / MANIFEST}")
+    try:
+        write_reference(
+            {args.symbol: m1}, args.version,
+            splits={"train": (start, holdout), "holdout": (holdout, end)},
+            timeframes=[t.strip() for t in args.timeframes.split(",") if t.strip()],
+            local_only=args.local_only, allow_gaps=args.allow_gaps,
+            source="Binance spot klines (data.binance.vision), 1m; other timeframes resampled from 1m",
+        )
+    except FileExistsError as e:
+        raise SystemExit(str(e))
 
 
 if __name__ == "__main__":
