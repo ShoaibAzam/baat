@@ -647,6 +647,29 @@ same symbol and split, including the 74 informal ones from before the
 runner existed. Use `--no-log` only for dry runs whose results you won't
 act on.
 
+### Does the entry itself have an edge?
+
+```bash
+python scripts/entry_study.py --strategy multi_pattern --param setup_tf=4h --param min_categories=3 --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT --split train
+```
+
+Measures the move from each entry to 4h, 1d, 3d and 1w later (after costs,
+no stops or targets) against random entries in the same coin, direction and
+daily-trend state, pooled over the coins. If the entry doesn't beat random
+here, no exit rule will make it a real edge. `--horizons`, `--trend-ma`
+change the windows and the trend definition.
+
+Two experiments go with it: `experiments/multi_pattern_trend.py` (daily
+trend filter on/off, longs vs shorts) and `experiments/multi_pattern_exits.py`
+(the same entries with eight exit styles). `run_experiment.py` prints a
+trade-detail table for the top rows: Sharpe, return per drawdown, longs vs
+shorts, average win and loss, how far trades ran (MFE) and how much winners
+gave back. `--timeframes 4h,1d` overrides an experiment's timeframes.
+
+Experiments on a split that isn't the first (validation, holdout) use the
+earlier data to warm indicators up, so the evaluation starts on the split's
+first candle. Trials are counted per data version (v1 and v2 separately).
+
 ### Validation checklist for every candidate strategy
 
 - [ ] Uses only causal inputs (look-ahead tests pass)

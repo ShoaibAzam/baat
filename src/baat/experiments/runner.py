@@ -47,6 +47,7 @@ import pandas as pd
 
 from ..backtest import PROFILES, Risk, buy_and_hold, random_entry_benchmark, run_backtest
 from ..data import load_ohlcv
+from ..data.reference import default_version
 from ..signals import LIBRARY, FeatureCache, RuleStrategy
 from .stats import deflated_sharpe, sharpe
 
@@ -66,7 +67,8 @@ class Experiment:
     symbols: list = field(default_factory=list)   # several coins; overrides `symbol` when set
     version: str | None = None        # reference set (None = BAAT_REFERENCE_VERSION or the default)
     folds: int = 4
-    warmup: int = 200                 # candles before the evaluation starts (indicator warm-up)
+    warmup: int = 200                 # minimum candles of history before the evaluation starts; for a
+                                      # split that isn't the first, earlier data provides it
     random_runs: int = 30
     costs: str = "binance_usdm"
     budget: float = 10_000.0
@@ -118,36 +120,67 @@ def _daily_returns(equity: pd.Series) -> pd.Series:
     return equity.resample("1D").last().pct_change().dropna()
 
 
-def _count_logged(log_path: Path | None, symbol: str, split: str) -> int:
-    if log_path is None or not Path(log_path).exists():
-        return 0
-    n = 0
-    with open(log_path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if rec.get("symbol") == symbol and rec.get("split") == split:
-                n += int(rec.get("count", 1))   # a record may stand for several earlier trials
-    return n
+def _read_log(log_path: Path | None) -> list[dict]:
+    """Logged trials, each with a ``version`` (the reference data set it ran on).
 
-
-def _logged_sharpes(log_path: Path | None, symbol: str, split: str) -> list[float]:
-    """Per-period Sharpe ratios of earlier logged trials (records that have one)."""
+    Records written before versions were logged ran on v1, except those of a
+    run that included any coin other than BTCUSDT (v1 only has BTCUSDT):
+    those ran on a multi-coin set, taken to be v2.
+    """
     if log_path is None or not Path(log_path).exists():
         return []
-    out = []
+    recs = []
     with open(log_path, encoding="utf-8") as f:
         for line in f:
             try:
-                rec = json.loads(line)
+                recs.append(json.loads(line))
             except json.JSONDecodeError:
                 continue
-            sr = rec.get("sr_daily")
-            if rec.get("symbol") == symbol and rec.get("split") == split and sr is not None \
-                    and math.isfinite(sr):
-                out.append(float(sr))
+    multi_coin_runs = {r["time"] for r in recs
+                       if "version" not in r and r.get("time") and r.get("symbol") not in (None, "BTCUSDT")}
+    for r in recs:
+        if "version" not in r:
+            r["version"] = "v2" if r.get("time") in multi_coin_runs else "v1"
+    return recs
+
+
+def _matching(recs: list[dict], symbol: str, split: str, version: str):
+    return (r for r in recs if r.get("symbol") == symbol and r.get("split") == split
+            and r.get("version") == version)
+
+
+def _count_logged(log_path: Path | None, symbol: str, split: str, version: str = "v1") -> int:
+    # a record may stand for several earlier trials ("count")
+    return sum(int(r.get("count", 1)) for r in _matching(_read_log(log_path), symbol, split, version))
+
+
+def _logged_sharpes(log_path: Path | None, symbol: str, split: str, version: str = "v1") -> list[float]:
+    """Per-period Sharpe ratios of earlier logged trials (records that have one)."""
+    out = []
+    for r in _matching(_read_log(log_path), symbol, split, version):
+        sr = r.get("sr_daily")
+        if sr is not None and math.isfinite(sr):
+            out.append(float(sr))
+    return out
+
+
+def trade_detail(trades: pd.DataFrame) -> dict:
+    """Longs vs shorts and how far trades ran (MFE), from a backtest's trades."""
+    out = {}
+    for name in ("long", "short"):
+        t = trades[trades["side"] == name] if len(trades) else trades
+        out[f"{name}_trades"] = int(len(t))
+        out[f"{name}_avg_r"] = float(t["r"].mean()) if len(t) else math.nan
+        out[f"{name}_win_rate"] = float((t["r"] > 0).mean()) if len(t) else math.nan
+    mfe = trades["mfe_r"] if len(trades) and "mfe_r" in trades else pd.Series(dtype=float)
+    out["mfe_median"] = float(mfe.median()) if len(mfe) else math.nan
+    out["reach_2r"] = float((mfe >= 2).mean()) if len(mfe) else math.nan
+    out["reach_3r"] = float((mfe >= 3).mean()) if len(mfe) else math.nan
+    wins = trades[trades["r"] > 0] if len(trades) else trades
+    out["avg_win_r"] = float(wins["r"].mean()) if len(wins) else math.nan
+    out["avg_loss_r"] = float(trades.loc[trades["r"] <= 0, "r"].mean()) if len(trades) and (trades["r"] <= 0).any() else math.nan
+    # how much of the best open profit winners gave back before exiting
+    out["winners_gave_back_r"] = float((wins["mfe_r"] - wins["r"]).median()) if len(wins) and "mfe_r" in wins else math.nan
     return out
 
 
@@ -223,23 +256,33 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
     rows, fold_rows, equity, buy_hold, wf_rows = [], [], {}, {}, []
     symbols = exp.symbol_list()
     multi = len(symbols) > 1
+    version = exp.version or default_version()
 
     for sym, tf in itertools.product(symbols, exp.timeframes):
         key = f"{sym} {tf}" if multi else tf
         try:
-            df = load_ohlcv(sym, tf, version=exp.version, split=None if exp.split == "all" else exp.split)
+            if exp.split == "all":
+                df = load_ohlcv(sym, tf, version=version)
+                first = 0
+            else:
+                # indicators see earlier history; the evaluation covers only the split
+                part = load_ohlcv(sym, tf, version=version, split=exp.split)
+                df = load_ohlcv(sym, tf, version=version)
+                df = df[df.index <= part.index[-1]]
+                first = int(df.index.searchsorted(part.index[0]))
         except (FileNotFoundError, KeyError, ValueError) as e:
             if not multi:
                 raise
             say(f"  {key}: skipped ({e})")
             continue
-        if len(df) <= exp.warmup + exp.folds * 10:
-            msg = f"Not enough {key} candles for warm-up and {exp.folds} folds ({len(df)})"
+        begin = max(first, exp.warmup)
+        if len(df) - begin <= exp.folds * 10:
+            msg = f"Not enough {key} candles for warm-up and {exp.folds} folds ({len(df) - first} in the split)"
             if not multi:
                 raise ValueError(msg)
             say(f"  {msg}: skipped")
             continue
-        bounds = np.linspace(exp.warmup, len(df), exp.folds + 1).astype(int)
+        bounds = np.linspace(begin, len(df), exp.folds + 1).astype(int)
         start = df.index[bounds[0]]
         cache = FeatureCache(df)
         bh = buy_and_hold(df, exp.budget, costs, start=start)
@@ -291,6 +334,7 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
                         "random_median": float(rnd["total_return"].median()) if len(rnd) else math.nan,
                         "folds_profitable": int(sum(r > 0 for r in fr)), "fold_returns": fr,
                         "buy_hold": float(bh.iloc[-1] / exp.budget - 1),
+                        **trade_detail(full.trades),
                     }
                     rows.append(row)
                     tf_rows.append(row)
@@ -311,11 +355,11 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
     if not rows:
         raise ValueError(f"No data to test: {symbols} {exp.timeframes} ({exp.split})")
     table = pd.DataFrame(rows)
-    prior = sum(_count_logged(log_path, s, exp.split) for s in symbols)
+    prior = sum(_count_logged(log_path, s, exp.split, version) for s in symbols)
     n_total = prior + len(table)
     # Variance of Sharpe across ALL trials (earlier logged ones and this run), so the
     # deflation doesn't depend on how similar this run's combinations happen to be.
-    srs = ([x for s in symbols for x in _logged_sharpes(log_path, s, exp.split)]
+    srs = ([x for s in symbols for x in _logged_sharpes(log_path, s, exp.split, version)]
            + table["sr_daily"].dropna().tolist())
     sr_var = float(np.var(srs, ddof=1)) if len(srs) > 1 else 0.0
     defl = [deflated_sharpe(d, n_trials=n_total, sr_variance=sr_var) for d in table["_daily"]]
@@ -330,7 +374,7 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
         commit = _git_commit()
         with open(log_path, "a", encoding="utf-8") as f:
             for r in table.to_dict("records"):
-                rec = {"time": now, "commit": commit, "experiment": exp.name, "symbol": r["symbol"],
+                rec = {"time": now, "commit": commit, "experiment": exp.name, "symbol": r["symbol"], "version": version,
                        "split": exp.split, "label": r["label"], "tf": r["tf"], "strategy": r["strategy"],
                        "params": {k[2:]: v for k, v in r.items() if k.startswith("p_")},
                        "risk": r["risk_detail"], "direction": r["direction"], "trades": r["trades"],

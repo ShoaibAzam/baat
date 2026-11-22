@@ -35,6 +35,7 @@ def main() -> None:
     p.add_argument("--symbols", help="comma-separated coins, overriding the experiment's (e.g. BTCUSDT,ETHUSDT)")
     p.add_argument("--version", help="reference set to use, e.g. v2 (default: BAAT_REFERENCE_VERSION or v1)")
     p.add_argument("--split", help="override the experiment's split (train, validation, ...)")
+    p.add_argument("--timeframes", help="override the experiment's timeframes, comma-separated (e.g. 4h,1d)")
     p.add_argument("--no-log", action="store_true", help="don't append to the trial log (dry run)")
     p.add_argument("--out", type=Path, default=Path("output") / "experiments")
     p.add_argument("--show", action="store_true")
@@ -49,8 +50,11 @@ def main() -> None:
         exp.version = args.version
     if args.split:
         exp.split = args.split
+    if args.timeframes:
+        exp.timeframes = [t.strip() for t in args.timeframes.split(",") if t.strip()]
     coins = ", ".join(exp.symbol_list())
-    print(f"Experiment {exp.name}: {exp.strategy} on {coins} {exp.timeframes}, split {exp.split}, "
+    strategy_name = getattr(exp.strategy, "__name__", exp.strategy)
+    print(f"Experiment {exp.name}: {strategy_name} on {coins} {exp.timeframes}, split {exp.split}, "
           f"{exp.folds} folds")
     if exp.notes:
         print(exp.notes)
@@ -72,6 +76,27 @@ def main() -> None:
         "DSR": show["dsr"].map(lambda x: "-" if pd.isna(x) else f"{x:.2f}"),
     })
     print(fmt.to_string(index=False))
+
+    def pct(x):
+        return "-" if pd.isna(x) else f"{x:.0%}"
+
+    def num(x, f="{:+.2f}"):
+        return "-" if pd.isna(x) else f.format(x)
+
+    print("\nTrade detail (same rows): R = result in units of the initial risk; MFE = best open profit in R")
+    print(pd.DataFrame({
+        "combination": show["label"],
+        "Sharpe": show["sharpe_ann"].map(lambda x: num(x, "{:.2f}")),
+        "ret/DD": (show["return"] / show["max_dd"].abs()).map(lambda x: num(x, "{:.1f}")),
+        "win": show["win_rate"].map(pct),
+        "avg R": show["avg_r"].map(num),
+        "longs (n, avg R)": [f"{int(n)}, {num(r)}" for n, r in zip(show["long_trades"], show["long_avg_r"])],
+        "shorts (n, avg R)": [f"{int(n)}, {num(r)}" for n, r in zip(show["short_trades"], show["short_avg_r"])],
+        "avg win/loss R": [f"{num(w)}/{num(l)}" for w, l in zip(show["avg_win_r"], show["avg_loss_r"])],
+        "MFE med": show["mfe_median"].map(lambda x: num(x, "{:.2f}")),
+        "reach 3R": show["reach_3r"].map(pct),
+        "win gave back R": show["winners_gave_back_r"].map(lambda x: num(x, "{:.2f}")),
+    }).to_string(index=False))
     if len(res.by_combination):
         s = res.by_combination.head(args.top)
         print("\nAcross coins (an edge should show up on most of them, not just one):")

@@ -154,3 +154,19 @@ def test_import_script_from_dir(tmp_path, monkeypatch):
     assert len(load_ohlcv("AAAUSDT", "4h", version="v7", split="validation")) > 0
     with pytest.raises(ValueError, match="no 4h candles in split 'validation'"):
         load_ohlcv("BBBUSDT", "4h", version="v7", split="validation")   # BBB ends in 2023
+
+
+def test_later_split_uses_earlier_history_for_warmup(tmp_path, monkeypatch):
+    from baat.experiments import Experiment, run_experiment
+    monkeypatch.setenv("BAAT_DATA_DIR", str(tmp_path))
+    p = tmp_path / "a.parquet"
+    hf_style(n=2000, freq="1h", seed=9).to_parquet(p)
+    write_reference({"AAAUSDT": read_hf_parquet(p)}, "v6",
+                    {"train": ("2024-01-01", "2024-02-01"), "validation": ("2024-02-01", "2024-04-01")},
+                    timeframes=("1h",), base_timeframe="1h", local_only=True, log=lambda *_: None)
+    exp = Experiment(name="w", strategy="donchian_breakout", grid={"entry": [20]}, symbol="AAAUSDT",
+                     version="v6", split="validation", timeframes=["1h"], warmup=200, folds=2, random_runs=0)
+    res = run_experiment(exp, log_path=None, progress=None)
+    eq = res.equity[res.table["label"].iloc[0]]
+    assert eq.index[0] == pd.Timestamp("2024-02-01", tz="UTC")     # no candles lost to warm-up
+    assert res.folds["start"].min() == pd.Timestamp("2024-02-01", tz="UTC")

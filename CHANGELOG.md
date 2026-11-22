@@ -11,12 +11,41 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs `scripts/import_hf_klines.py` (check against v1 first) to build
-   v2 with several coins from 2020 (see README, "Many coins and years")
+1. Owner runs the four diagnostic questions on v2 train (entry study, trend
+   filter, trend baseline, exits) and decides the direction from the results
 2. Owner reviews the pattern and trade galleries and saves labels in `experiments/labels/`
 3. Tune detectors against the labels; add a loader for futures funding / open-interest data once downloaded
 4. Validate the strategies on v2 with the experiment runner, then one holdout check
 5. Choose an exchange you can legitimately reach, then paper trading
+
+---
+
+## 2026-11-22: Tools to find out why the pattern strategy barely beats random
+
+The first v2 run showed 4h multi-pattern setups mildly profitable on all 5
+coins, but random entries with the same exits often did as well. These tools
+answer four questions before anything else is built: does the entry have an
+edge on its own; does trading with the daily trend fix it; does plain trend
+following beat it; and do the exits cut winners short.
+
+### Added
+- `scripts/entry_study.py` / `experiments.entry_edge`: forward returns after
+  each entry (several horizons, after costs) vs random entries in the same
+  coin, direction and daily-trend state; pooled over coins and per coin.
+- `experiments/multi_pattern_trend.py` (daily trend filter 0/100/200 days x
+  longs/shorts/both) and `experiments/multi_pattern_exits.py` (eight exits).
+- Experiment results carry trade detail (longs vs shorts, average win/loss,
+  MFE, share reaching 3R, profit given back); `run_experiment.py` prints it
+  with Sharpe and return per drawdown, and takes `--timeframes`.
+
+### Changed
+- **Behaviour change:** experiments on a split that isn't the first
+  (validation, holdout) warm indicators up on the earlier data and evaluate
+  from the split's first candle (before, the first `warmup` candles of the
+  split were lost). Results on the first split are unchanged.
+- Trials are counted per data version, so v1 trials no longer inflate the
+  Deflated Sharpe trial count on v2. Older log lines are assigned a version
+  automatically (runs with any coin besides BTCUSDT were on v2).
 
 ---
 
