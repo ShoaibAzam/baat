@@ -26,7 +26,7 @@ def test_portfolio_is_the_average_of_active_coins(refset, monkeypatch):
     monkeypatch.setenv("BAAT_DATA_DIR", str(refset))
     syms = ["BTCUSDT", "AAAUSDT", "BBBUSDT", "CCCUSDT"]
     res = run_portfolio(syms, LIBRARY["trend_finalist"], {"system": "ema100"}, tf="4h", version="vp",
-                        warmup_days=40, progress=None)
+                        warmup_days=40, progress=None, rebalance_cost=0.0)
     day = res.daily.index[len(res.daily) // 3]
     assert res.portfolio[day] == pytest.approx(res.daily.loc[day].dropna().mean())
     # the short-lived coin leaves the portfolio when its data ends; the others carry on
@@ -35,7 +35,7 @@ def test_portfolio_is_the_average_of_active_coins(refset, monkeypatch):
     assert {"strategy", "hold", "btc"} <= set(res.stats) and len(res.yearly) >= 1
     assert -1 <= res.correlation <= 1
     par = run_portfolio(syms, LIBRARY["trend_finalist"], {"system": "ema100"}, tf="4h", version="vp",
-                        warmup_days=40, progress=None, jobs=2)
+                        warmup_days=40, progress=None, jobs=2, rebalance_cost=0.0)
     pd.testing.assert_series_equal(res.portfolio, par.portfolio)
 
 
@@ -56,3 +56,28 @@ def test_portfolio_script_runs(refset):
                          capture_output=True, text=True, env=env)
     assert out.returncode == 0, out.stderr
     assert "Strategy (all coins)" in out.stdout and "By calendar year" in out.stdout
+
+
+def test_combine_rebalancing_and_costs():
+    from baat.experiments.portfolio import combine
+    idx = pd.date_range("2024-01-01", periods=14, freq="D", tz="UTC")          # a Monday
+    daily = pd.DataFrame({"A": [0.10] + [0.0] * 13, "B": [0.0] * 14}, index=idx)
+    # daily rebalancing, no costs: the plain average every day
+    d, c = combine(daily, None, "daily", 0.0)
+    assert d.iloc[0] == pytest.approx(0.05) and c == 0
+    # weekly: after A's +10%, shares drift (A 0.55, B 0.5 of 1.05) until next Monday
+    w, _ = combine(daily, None, "weekly", 0.0)
+    assert (1 + w).prod() - 1 == pytest.approx(0.05)
+    # costs only on the part of a change that is in a position
+    flat = pd.DataFrame(0.0, index=idx, columns=["A", "B"])
+    _, c0 = combine(daily, flat, "weekly", 0.001)
+    full = pd.DataFrame(1.0, index=idx, columns=["A", "B"])
+    w_cost, c1 = combine(daily, full, "weekly", 0.001)
+    assert c0 == 0 and c1 > 0
+    # next Monday: A's share 0.55 -> 0.525 and B's 0.5 -> 0.525: 0.05 of capital resized at 0.1%
+    assert c1 == pytest.approx(0.05 * 0.001 / 1.05)
+    # a coin that joins mid-week gets capital at the next rebalance only
+    late = daily.copy()
+    late["C"] = [np.nan] * 3 + [0.5] + [0.0] * 10
+    lw, _ = combine(late, None, "weekly", 0.0)
+    assert lw.iloc[3] == pytest.approx(0.0)

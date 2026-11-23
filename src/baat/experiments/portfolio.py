@@ -8,8 +8,15 @@ daily strategy returns. A coin joins when its evaluation window starts
 to the last day count, then its share goes to the others. No survivor bias,
 no look-ahead (each coin's backtest is the ordinary causal one).
 
+Rebalancing: the coins' shares are reset to equal on the rebalancing days
+(``daily``, ``weekly`` on Mondays, or ``monthly``); in between each share
+drifts with its coin's results, and coins that joined since the last
+rebalance get capital at the next one. Resetting a share means resizing the
+coin's open position, so it costs ``rebalance_cost`` (taker fee + slippage)
+on the part of the change that is in a position (cash moves for free).
+
 Benchmarks on the same days: an equal-weight buy-and-hold of the same coins
-(also rebalanced daily) and BTC alone.
+(rebalanced daily, no costs) and BTC alone.
 """
 
 from dataclasses import dataclass
@@ -18,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from ..backtest import PROFILES, Risk, run_backtest
+from ..backtest.costs import CostModel
 from ..data import load_ohlcv
 from ..signals import FeatureCache, RuleStrategy
 
@@ -44,8 +52,22 @@ def _window(sym: str, tf: str, version: str | None, split: str, warmup: int, war
     return df, begin
 
 
+def daily_exposure(trades: pd.DataFrame, equity: pd.Series, days: pd.DatetimeIndex) -> pd.Series:
+    """Position size as a fraction of the coin's equity on each day (0 when flat), from the trades."""
+    out = pd.Series(0.0, index=days)
+    if not len(trades):
+        return out
+    eq = equity.resample("1D").last().ffill().reindex(days).ffill()
+    for t in trades.itertuples():
+        a, b = pd.Timestamp(t.entry_time).floor("D"), pd.Timestamp(t.exit_time).floor("D")
+        e = eq.asof(a) if a >= days[0] else eq.iloc[0]
+        if e and e > 0:
+            out.loc[(out.index >= a) & (out.index <= b)] += abs(t.notional) / e
+    return out
+
+
 def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, split: str, risk: Risk | None,
-                 costs: str, warmup: int, warmup_days: float, start: str | None, end: str | None) -> dict:
+                 costs, warmup: int, warmup_days: float, start: str | None, end: str | None) -> dict:
     """One coin: daily strategy returns and daily buy-and-hold returns over its evaluation window."""
     try:
         df, begin = _window(sym, tf, version, split, warmup, warmup_days, start, end)
@@ -63,13 +85,51 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
             return sig.loc[d.index]
 
     r = risk or getattr(strat, "default_risk", None) or Risk()
-    res = run_backtest(df, Pre(), risk=r, costs=PROFILES[costs], initial_cash=10_000.0,
-                       start=df.index[begin])
+    cm = costs if isinstance(costs, CostModel) else PROFILES[costs]
+    res = run_backtest(df, Pre(), risk=r, costs=cm, initial_cash=10_000.0, start=df.index[begin])
     eq = res.equity.resample("1D").last().dropna()
     px = df["close"][df.index >= df.index[begin]].resample("1D").last().dropna()
-    return {"symbol": sym, "strategy": eq.pct_change().dropna(), "hold": px.pct_change().dropna(),
-            "trades": res.metrics["trades"], "total_return": res.metrics["total_return"],
+    strat_d = eq.pct_change().dropna()
+    m = res.metrics
+    return {"symbol": sym, "strategy": strat_d, "hold": px.pct_change().dropna(),
+            "exposure": daily_exposure(res.trades, res.equity, strat_d.index),
+            "trades": m["trades"], "total_return": m["total_return"], "fees": m["fees"], "funding": m["funding"],
             "start": df.index[begin], "end": df.index[-1]}
+
+
+def combine(daily: pd.DataFrame, exposure: pd.DataFrame | None = None, rebalance: str = "daily",
+            cost: float = 0.0) -> tuple[pd.Series, float]:
+    """Account returns from per-coin daily returns, with periodic rebalancing to equal shares.
+
+    Returns (daily account returns, total rebalancing cost as a sum of daily fractions of the account).
+    """
+    if rebalance not in ("daily", "weekly", "monthly"):
+        raise ValueError("rebalance must be daily, weekly or monthly")
+    act = daily.notna().to_numpy()
+    r = daily.fillna(0.0).to_numpy()
+    e = (exposure.reindex(index=daily.index, columns=daily.columns).fillna(0.0).to_numpy()
+         if exposure is not None else np.zeros_like(r))
+    idx = daily.index
+    if rebalance == "daily":
+        reb = np.ones(len(idx), bool)
+    elif rebalance == "weekly":
+        reb = np.r_[True, idx.isocalendar().week.to_numpy()[1:] != idx.isocalendar().week.to_numpy()[:-1]]
+    else:
+        reb = np.r_[True, idx.month[1:] != idx.month[:-1]]
+    v = np.zeros(r.shape[1])
+    total, out, cost_sum = 1.0, np.empty(len(idx)), 0.0
+    for t in range(len(idx)):
+        start_total = total
+        if reb[t] and act[t].any():
+            target = np.where(act[t], total / act[t].sum(), 0.0)
+            prev_e = e[t - 1] if t else np.zeros(r.shape[1])
+            c = float((np.abs(target - v) * prev_e).sum() * cost)
+            v = target * (1 - c / total)
+            cost_sum += c / total
+        v = v * (1 + np.where(act[t], r[t], 0.0))
+        total = v.sum()
+        out[t] = total / start_total - 1
+    return pd.Series(out, index=idx), cost_sum
 
 
 def _stats(daily: pd.Series) -> dict:
@@ -105,8 +165,9 @@ class PortfolioResult:
 
 
 def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", version: str | None = None,
-                  split: str = "train", risk: Risk | None = None, costs: str = "binance_usdm", warmup: int = 200,
+                  split: str = "train", risk: Risk | None = None, costs="binance_usdm", warmup: int = 200,
                   warmup_days: float = 210, start: str | None = None, end: str | None = None, jobs: int = 1,
+                  rebalance: str = "daily", rebalance_cost: float | None = None,
                   progress=print) -> PortfolioResult:
     say = progress or (lambda *_: None)
     params = params or {}
@@ -126,8 +187,12 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
     if not outs:
         raise ValueError("No coin has data in the window")
     daily = pd.DataFrame({o["symbol"]: o["strategy"] for o in outs}).sort_index()
+    expo = pd.DataFrame({o["symbol"]: o["exposure"] for o in outs}).reindex(daily.index).fillna(0.0)
     hold_d = pd.DataFrame({o["symbol"]: o["hold"] for o in outs}).reindex(daily.index)
-    port = daily.mean(axis=1, skipna=True)
+    cm = costs if isinstance(costs, CostModel) else PROFILES[costs]
+    rc = (cm.taker_fee + cm.slippage) if rebalance_cost is None else rebalance_cost
+    port, reb_cost = combine(daily, expo, rebalance, rc)
+    gross, _ = combine(daily, None, rebalance, 0.0)
     hold = hold_d.mean(axis=1, skipna=True)
     btc = hold_d["BTCUSDT"].dropna() if "BTCUSDT" in hold_d else pd.Series(dtype=float)
     if btc.empty:
@@ -136,7 +201,19 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
             btc = b.pct_change().reindex(daily.index).dropna()
         except (FileNotFoundError, KeyError, ValueError):
             pass
-    stats = {"strategy": _stats(port), "hold": _stats(hold), "btc": _stats(btc)}
+    stats = {"strategy": _stats(port), "hold": _stats(hold), "btc": _stats(btc),
+             "strategy_no_rebalance_cost": _stats(gross)}
+    years = stats["strategy"].get("years", np.nan)
+    # trading costs inside the coins' own backtests, per year, as a share of each coin's starting capital
+    coin_years = np.array([(o["end"] - o["start"]).days / DAYS for o in outs])
+    stats["costs"] = {
+        "rebalance": rebalance, "rebalance_cost_rate": rc,
+        "rebalancing_per_year": reb_cost / years if years else np.nan,
+        "fees_per_year": float(np.nanmedian([o["fees"] / 10_000 / max(y, 1e-9) for o, y in zip(outs, coin_years)])),
+        "funding_per_year": float(np.nanmedian([o["funding"] / 10_000 / max(y, 1e-9) for o, y in zip(outs, coin_years)])),
+        "average_exposure": float(expo.where(daily.notna()).stack().mean()),
+        "taker_fee": cm.taker_fee, "slippage": cm.slippage, "funding_rate": cm.funding_rate,
+    }
 
     yearly = pd.DataFrame({
         "strategy": (1 + port).groupby(port.index.year).prod() - 1,

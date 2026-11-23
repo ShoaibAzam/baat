@@ -8,6 +8,13 @@ Runs on `train` unless told otherwise (keep validation for the real test).
 Examples:
     python scripts/portfolio.py --strategy trend_finalist --param system=ema150 --version v3 --jobs 8 --symbols "BTCUSDT,ETHUSDT,..."
     python scripts/portfolio.py --strategy trend_finalist --param system=ema100 --version v3 --symbols "..." --start 2022-01-01 --end 2023-01-01
+    python scripts/portfolio.py ... --rebalance monthly --slippage 0.001 --funding 0.0003   # cost stress test
+
+Costs: each coin's trades pay the Binance USD-M regular rates (0.05% taker,
+0.02% slippage per fill, 0.01% funding per 8 hours charged to every position);
+resetting the coins' shares on rebalancing days pays taker fee + slippage on
+the resized part of open positions. --taker-fee, --slippage and --funding
+change these for a stress test.
 """
 
 import argparse
@@ -19,7 +26,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from baat.cli import setup_console
-from baat.backtest import STRATEGIES
+from baat.backtest import PROFILES, STRATEGIES
 from baat.experiments.portfolio import run_portfolio, scaled
 from baat.signals import LIBRARY
 
@@ -55,6 +62,12 @@ def main() -> None:
     p.add_argument("--vol-target", type=float, help="change the strategy's per-position volatility target (e.g. 0.25)")
     p.add_argument("--budget", type=float, default=10_000)
     p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--rebalance", default="weekly", choices=["daily", "weekly", "monthly"],
+                   help="how often the coins' shares are reset to equal (default weekly)")
+    p.add_argument("--taker-fee", type=float, help="fee for market/stop orders, fraction (default 0.0005)")
+    p.add_argument("--slippage", type=float, help="adverse price move per fill, fraction (default 0.0002)")
+    p.add_argument("--funding", type=float, help="funding per 8 hours, fraction, charged to every position "
+                                                  "(default 0.0001; bull markets often run 0.0003+)")
     p.add_argument("--out", type=Path, default=Path("output") / "portfolio")
     args = p.parse_args()
 
@@ -72,8 +85,14 @@ def main() -> None:
           + (f", {args.start or ''} to {args.end or ''}" if args.start or args.end else ""))
     if risk is not None:
         print(f"risk per coin: {risk.describe()}")
+    changes = {k: v for k, v in {"taker_fee": args.taker_fee, "slippage": args.slippage,
+                                 "funding_rate": args.funding}.items() if v is not None}
+    costs = PROFILES["binance_usdm"].with_(**changes)
+    print(f"costs: taker {costs.taker_fee:.3%}, slippage {costs.slippage:.3%} per fill, funding "
+          f"{costs.funding_rate:.3%} per 8h on every position; rebalancing {args.rebalance}")
     res = run_portfolio(symbols, factory, params, tf=args.tf, version=args.version, split=args.split, risk=risk,
-                        warmup_days=args.warmup_days, start=args.start, end=args.end, jobs=args.jobs)
+                        warmup_days=args.warmup_days, start=args.start, end=args.end, jobs=args.jobs,
+                        costs=costs, rebalance=args.rebalance)
     s, h, b = res.stats["strategy"], res.stats["hold"], res.stats.get("btc", {})
     print(f"{len(res.coins)} coins traded, {res.portfolio.index[0]:%Y-%m-%d} to {res.portfolio.index[-1]:%Y-%m-%d} "
           f"({s['years']:.1f} years); coins trading at once: {int(res.active.min())}-{int(res.active.max())}; "
@@ -90,6 +109,13 @@ def main() -> None:
                 return "-" if v != v else f"{v:.2f}"
             return pct(v, signed=k not in ("vol", "positive_months"))
         print(f"{label:<30}{f(s):>22}{f(h):>20}{f(b):>12}")
+
+    cs, g = res.stats["costs"], res.stats["strategy_no_rebalance_cost"]
+    print(f"\nCosts per year (typical coin's own trading, as a share of its capital): fees {cs['fees_per_year']:.2%}, "
+          f"funding {cs['funding_per_year']:.2%}; rebalancing ({args.rebalance}) {cs['rebalancing_per_year']:.2%} "
+          f"of the account. Average position size {cs['average_exposure']:.0%} of a coin's capital.")
+    print(f"Without the rebalancing cost: {pct(g.get('cagr', float('nan')))}/yr, Sharpe {g.get('sharpe', float('nan')):.2f} "
+          f"(with it: {pct(s['cagr'])}/yr, Sharpe {s['sharpe']:.2f}).")
 
     med = res.coins["sharpe"].median()
     print(f"\nSingle coins for comparison: median Sharpe {med:.2f}; the portfolio's is {s['sharpe']:.2f}. "
@@ -131,7 +157,7 @@ def main() -> None:
     print(c.to_string(index=False))
 
     args.out.mkdir(parents=True, exist_ok=True)
-    stem = f"{strat.name}-{args.tf}-{args.split}-{len(res.coins)}coins"
+    stem = f"{strat.name}-{args.tf}-{args.split}-{len(res.coins)}coins-{args.rebalance}"
     res.daily.assign(portfolio=res.portfolio, equal_weight_hold=res.hold).to_csv(args.out / f"{stem}-daily.csv")
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3], vertical_spacing=0.04)
     for name, d, dash in (("Strategy, all coins", res.portfolio, None), ("Equal-weight hold", res.hold, "dot"),

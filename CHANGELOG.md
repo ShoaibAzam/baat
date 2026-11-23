@@ -23,6 +23,18 @@ Tags used below:
 
 ---
 
+## 2026-11-23: Portfolio rebalancing costs and cost stress tests
+
+### Added
+- Portfolio rebalancing `daily` / `weekly` (default) / `monthly`: shares drift
+  between rebalancing days, new coins get capital at the next one, and
+  resizing open positions pays taker fee + slippage (daily exposure is
+  rebuilt from each coin's trades). Output shows the result with and without
+  the rebalancing cost, and fees, funding and rebalancing per year.
+- `--taker-fee`, `--slippage`, `--funding` for cost stress tests.
+
+---
+
 ## 2026-11-23: Portfolio backtest (many coins, one account)
 
 ### Added

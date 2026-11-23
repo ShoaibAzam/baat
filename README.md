@@ -762,6 +762,12 @@ the coins' average correlation, what an amount would have done at other risk
 levels, and the same for an equal-weight buy-and-hold and BTC. Runs on
 `train` unless `--split` says otherwise.
 
+`--rebalance weekly` (default) or `monthly` resets the coins' shares only on
+those days (they drift in between), charging taker fee + slippage on the
+resized part of open positions; `daily` is the frictionless ideal plus
+costs. `--taker-fee`, `--slippage` and `--funding` (per 8 hours) stress the
+cost assumptions; the output shows fees, funding and rebalancing per year.
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on
