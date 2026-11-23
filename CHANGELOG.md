@@ -11,15 +11,27 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs the finalists (v3, 12-coin core, train); H1b is filled in from the
-   winner by its pre-set rule; plus range_trading.py and sr_aware_trend.py;
-   still open: per-family entry studies, 5m check
+1. Owner runs H1b on validation once (two commands: base and harsh costs), and the
+   result is recorded in experiments/hypotheses/H1b.md
+2. If it passes: one holdout run, then paper trading on an exchange you can
+   legitimately use; still open: per-family entry studies, 5m check
 2. Phase C: daily/weekly level awareness, range trading (regime-switched)
 3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
 4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: H1b written before validation
+
+EMA 150 trend (4h, long only) as a weekly-rebalanced portfolio of all v3
+coins. On train: Sharpe 1.73 (+38.7%/yr, worst drawdown -16%) with realistic
+costs, 1.44 with harsh costs (slippage 0.1%, funding 0.03% per 8h). It did
+not meet the single-coin robustness bar (worst coin -0.48 vs -0.3) and goes
+to validation flagged as such. Criteria in experiments/hypotheses/H1b.md.
+Range trading and S/R-aware trend entries were tested and not adopted.
 
 ---
 

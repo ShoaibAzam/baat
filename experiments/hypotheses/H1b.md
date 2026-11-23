@@ -1,41 +1,82 @@
-# H1b: (filled in after the finalists, before validation)
+# H1b: EMA 150 trend following, as a portfolio of many coins
 
-Successor to H1 (rejected on train). Drafted 2026-11-23; the system is chosen
-from experiments/finalists_4h.py + finalists_15m.py on `train` (v3, 12-coin
-core), then this file is completed and committed **before** the validation run.
+Successor to H1 (rejected on train). Written and committed 2026-11-23, **before**
+any validation run. Nothing below changes after the validation run.
 
-## What we know from train (v2 and v3, 2020-2023)
+## Claim
 
-- The market's edge here is trend: slow 4h trend rules (EMA 100, about 17 days)
-  were profitable on 11 of 12 varied coins, median Sharpe about 1.16, worst coin
-  about break-even, and robust to their settings. Slower was better from about 1
-  to 8 days of trend, then flat; 1h and 1d candles did worse than 4h.
-- Breakout entries in the trend's direction beat random entries on about 21 of 31
-  coins (33-coin entry study); they fail on DeFi tokens, old coins (LTC, XMR) and
-  coins in long decline.
-- Pattern shorts in downtrends beat random entries; channel shorts don't.
-- Trend following got out of collapsing coins (LUNA, FIL, AXS) instead of riding
-  them down.
-- Caveat: 2020-2023 was mostly a bull market; results are split by BTC regime
-  (above/below its 200-day average) from now on.
+A slow trend rule (price above a rising 150-period EMA on 4h candles, long
+only), traded on many coins at once from one account, makes money after
+realistic costs, with drawdowns far smaller than holding the coins, on data
+it has never seen.
 
-## Selection rule (fixed now, before seeing the finalists)
+## How it was chosen (all on `train`, v3, 2020-2023)
 
-The system with the highest median Sharpe across the 12-coin core, provided its
-worst coin's Sharpe is no lower than -0.3. If two are within 0.1 of each other,
-the simpler one wins (fewer rules). Its exact settings go below.
+- Single coins: the plain EMA trend family was the most consistent rule found;
+  every extra filter (confluence, 200-day filter, pattern shorts, room to
+  major resistance) made it worse on 31 coins, and range trading had no
+  reliable edge.
+- Selection rule set before the finalists: highest median Sharpe across
+  coins with the worst coin at or above -0.3. **No system met it.** EMA 150
+  was best on all 31 coins (median Sharpe 0.63, 29/31 coins profitable) but
+  its worst coin was -0.48 (UNI). It goes to validation **flagged as not
+  meeting our own single-coin robustness bar**, by explicit decision
+  (2026-11-23), because the portfolio result below answers the question that
+  matters for an account.
+- Portfolio (scripts/portfolio.py, 31 coins, weekly rebalancing, train):
 
-## System
+  | | Realistic costs | Harsh costs (slippage 0.1%, funding 0.03%/8h) |
+  |---|---|---|
+  | Per year | +38.7% | +31.0% |
+  | Sharpe | 1.73 | 1.44 |
+  | Worst drawdown | -16.3% | -19.7% |
+  | 2022 | -7.3% | -10.2% |
+  | BTC below its 200-day average | Sharpe 0.99 | Sharpe 0.68 |
 
-_From the finalists._
+  Equal-weight buy-and-hold on the same days: +76%/yr, worst drawdown -83%.
+- Caveats known in advance: this is in-sample (EMA 150 chosen on these
+  coins and years); 2021 did much of the work; live results are usually
+  30-50% below a backtest.
 
-## Success on validation (2024-01-01 to 2025-02-01), all of:
+## System (exact)
 
-1. Profitable on at least 8 of the 12 core coins (with data in the split).
-2. Median Sharpe across coins of at least 0.5.
-3. Median Sharpe at least that of EMA 100 long-only on the same coins (if H1b is
-   not EMA 100 itself); otherwise the extra rules don't earn their place.
-4. Results reported by BTC regime; no claim beyond the regimes that occurred.
+- Strategy: `trend_finalist(system="ema150")` (src/baat/signals/library.py):
+  long while the 4h close is above a 150-period EMA that rose over the last
+  5 candles; exit when the close falls below it. No shorts.
+- Risk per coin: its default (`TREND_RISK`): position sized for 25% yearly
+  volatility (60-candle estimate), stop 3 ATR (4h), no target, max leverage 2x.
+- Costs: Binance USD-M regular rates: 0.05% taker, 0.02% slippage per fill,
+  0.01% funding per 8 hours on every position.
+- Portfolio: equal share per coin among the coins trading that day,
+  **rebalanced weekly** (Mondays), rebalancing cost = taker fee + slippage on
+  resized open positions; a coin starts 210 days after its first candle in
+  the data (`--warmup-days 210`) and stops at delisting.
+- Universe: all 33 coins of reference set v3; coins without data in the
+  period are skipped automatically.
+
+## Validation run (once)
+
+Split `validation` = 2024-01-01 to 2025-02-01 (13 months). Two commands, the
+base case and the harsh-cost case, exactly as in the run guide of the commit
+that adds this file.
+
+13 months is short: the Sharpe estimate is uncertain by roughly +/-0.9, so
+validation can catch a broken strategy but cannot confirm a Sharpe near 1.7.
+The criteria are set accordingly.
+
+## Success on validation: all of
+
+1. Base case: total return above 0 **and** portfolio Sharpe above 0.5.
+2. Base case: worst drawdown no worse than -25%.
+3. Base case: return per drawdown (Calmar) above the equal-weight buy-and-hold's
+   over the same days.
+4. Harsh-cost case: total return above 0.
+5. Results reported by BTC regime (above/below its 200-day average), with no
+   claim beyond the regimes that occurred in the period.
+
+If all pass: one holdout run (2025-12-01 onwards) with the same system and
+criteria, then paper trading. If any fails: record it here, and validation
+counts as seen for any successor.
 
 ## Result
 
