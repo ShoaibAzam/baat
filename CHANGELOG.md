@@ -19,6 +19,17 @@ Tags used below:
 
 ---
 
+## 2026-11-23: Goals written down
+
+`GOALS.md`: goal 1 (core funds) +20%/yr with a worst loss no worse than
+-25%, which needs a live Sharpe of about 1.5 (so about 1.8-2.0 on unseen
+data); goal 2 (learning budget) 5-10% of monthly income for short-term
+leveraged trading with fixed risk rules. Small (PKR) amounts mean few
+positions and minimal money movement. Results will be reported as yearly
+return and worst loss first.
+
+---
+
 ## 2026-11-23: H3 failed on v4
 
 One run, v4's second use (bar: probabilistic Sharpe 0.975): EMA 150 on the

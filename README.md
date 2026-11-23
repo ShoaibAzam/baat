@@ -6,6 +6,8 @@ Research toward automated crypto trading, starting from support/resistance
 Current state: a clean data pipeline, a frozen reference dataset, S/R level
 detection and charts. Signals, backtesting and execution are the next stages.
 
+Goals and the bar every strategy is judged against: [GOALS.md](GOALS.md).
+
 ## Setup
 
 ```bash
