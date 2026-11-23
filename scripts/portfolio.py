@@ -51,7 +51,8 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--strategy", default="trend_finalist", choices=sorted(ALL))
     p.add_argument("--param", action="append", default=[], metavar="NAME=VALUE")
-    p.add_argument("--symbols", required=True, help="comma-separated coins")
+    p.add_argument("--symbols", help="comma-separated coins")
+    p.add_argument("--symbols-file", type=Path, help="one symbol per line (first column; '#' lines ignored)")
     p.add_argument("--tf", default="4h")
     p.add_argument("--version", help="reference set, e.g. v3")
     p.add_argument("--split", default="train")
@@ -64,6 +65,10 @@ def main() -> None:
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--real-funding", action="store_true",
                    help="charge each coin's actual funding where data/derivs has it (scripts/import_derivs.py)")
+    p.add_argument("--account-vol", type=float,
+                   help="scale the whole account to this volatility from past returns (e.g. 0.15)")
+    p.add_argument("--account-max-scale", type=float, default=2.0,
+                   help="cap on that scale (1 = only scale down, never lever up)")
     p.add_argument("--rebalance", default="weekly", choices=["daily", "weekly", "monthly"],
                    help="how often the coins' shares are reset to equal (default weekly)")
     p.add_argument("--taker-fee", type=float, help="fee for market/stop orders, fraction (default 0.0005)")
@@ -82,7 +87,13 @@ def main() -> None:
     risk = getattr(strat, "default_risk", None)
     if args.vol_target is not None and risk is not None:
         risk = replace(risk, vol_target=args.vol_target)
-    symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    symbols = [s.strip().upper() for s in (args.symbols or "").split(",") if s.strip()]
+    if args.symbols_file:
+        symbols += [line.split(",")[0].strip().upper()
+                    for line in args.symbols_file.read_text(encoding="utf-8").splitlines()
+                    if line.strip() and not line.strip().startswith("#")]
+    if not symbols:
+        raise SystemExit("give --symbols or --symbols-file")
     print(f"Portfolio: {strat.name} on {len(symbols)} coins, {args.tf}, split {args.split}"
           + (f", {args.start or ''} to {args.end or ''}" if args.start or args.end else ""))
     if risk is not None:
@@ -94,7 +105,13 @@ def main() -> None:
           f"{costs.funding_rate:.3%} per 8h on every position; rebalancing {args.rebalance}")
     res = run_portfolio(symbols, factory, params, tf=args.tf, version=args.version, split=args.split, risk=risk,
                         warmup_days=args.warmup_days, start=args.start, end=args.end, jobs=args.jobs,
-                        costs=costs, rebalance=args.rebalance, real_funding=args.real_funding)
+                        costs=costs, rebalance=args.rebalance, real_funding=args.real_funding,
+                        overlay=(dict(target_vol=args.account_vol, max_scale=args.account_max_scale)
+                                 if args.account_vol else None))
+    if res.stats.get("overlay"):
+        o = res.stats["overlay"]
+        print(f"account volatility target {o['target_vol']:.0%} (cap {o['max_scale']:g}x): "
+              f"average scale {o['average_scale']:.2f}, highest {o['max_scale_used']:.2f}")
     s, h, b = res.stats["strategy"], res.stats["hold"], res.stats.get("btc", {})
     print(f"{len(res.coins)} coins traded, {res.portfolio.index[0]:%Y-%m-%d} to {res.portfolio.index[-1]:%Y-%m-%d} "
           f"({s['years']:.1f} years); coins trading at once: {int(res.active.min())}-{int(res.active.max())}; "

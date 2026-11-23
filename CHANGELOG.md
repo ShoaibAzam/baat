@@ -11,7 +11,7 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs the H2 candidates comparison (33 research coins, all years, real funding)
+1. Owner runs H2's one-time test on the fresh universe (commands in H2.md)
 2. Build: funding/open-interest downloader for the usable sources; regime
    switch + bear candidates + portfolio risk control (H2 design on 33 coins)
 3. Then flow/event ideas, Hyperliquid wallet study, paper runner
@@ -22,6 +22,19 @@ Tags used below:
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: H2 chosen: EMA 150 portfolio with a 15% account volatility target
+
+Round 2: "H1b + portfolio volatility target 15%" Sharpe 1.344967 (worst
+drawdown -24.1%), "H1b + scale-down-only 20%" 1.343594 (-19.8%), "bull + shorts
++ scale-down-only" 1.142046. By the pre-set rule (drawdown limit, highest
+Sharpe, simplest wins within 0.100 at full precision, tie-break on drawdown
+added before reading unrounded values) H2 is the 15% target version: H1b is
+0.102795 behind. The margins are noise-sized; the rule decides. Exact system
+and the one-time fresh-universe test command are in experiments/hypotheses/H2.md.
+`portfolio.py` gained `--account-vol`, `--account-max-scale`, `--symbols-file`.
 
 ---
 
