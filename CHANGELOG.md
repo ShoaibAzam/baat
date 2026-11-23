@@ -20,6 +20,18 @@ Tags used below:
 
 ---
 
+## 2026-11-24: H6 failed on vault A; vault A spent
+
+EMA 150 on the top 5 coins by volume, 2018-03 to 2019-12 (9 coins in the top
+5 at some point): +10.8%/yr, Sharpe 0.61, worst drawdown -20.2% (hold
+-43.6%/yr, -82.6%); 2018 -9.6%, 2019 +32.9%; probabilistic Sharpe 0.80 vs
+0.95 needed. Behaved as designed (sidestepped the 2018 crash, caught 2019),
+but too small an edge to prove on 1.8 years. Trend on leaders: modest,
+consistent, never significant on unseen data. Remaining test data: v4 (2
+uses), vault B1-B4 (untouched).
+
+---
+
 ## 2026-11-24: Fix: vault A run crashed on guarded funding; resuming crashed tests
 
 The first H6 run on vault A stopped while loading data, before computing

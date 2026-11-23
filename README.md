@@ -1011,6 +1011,11 @@ steady component, with exchange and squeeze risks the data can't show. **On v4 (
 +9.7%/yr but Sharpe 1.17 and a -16% worst drawdown: failed its "low-risk"
 criteria, though the edge itself held (98% of coins profitable).
 
+**H6 (EMA 150 on the 5 most traded coins, vault A 2018-2019):** failed:
++10.8%/yr, Sharpe 0.61, worst drawdown -20% vs -83% for holding; it
+sidestepped the 2018 crash and caught 2019, but the edge was too small to
+prove on 1.8 years.
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,
