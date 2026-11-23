@@ -105,6 +105,32 @@ Then use it with `BAAT_REFERENCE_VERSION=v2` (PowerShell:
 `run_experiment.py`. Every script takes `--symbol` and any split name, and an
 experiment can run on several coins at once (see Experiments).
 
+### Funding, open interest and order flow (derivatives mirror)
+
+```bash
+python scripts/import_derivs.py --symbols-file experiments/universes/research_v3.txt --check
+```
+
+From the Hugging Face dataset `linxy/USDT-M_Perpetual_Futures` (MIT), a
+daily-updated mirror of Binance's public futures data for currently trading
+coins (delisted ones are skipped): funding history, 5-minute open interest
+and long/short ratios, and candles with taker buy volume (which brings the
+order-flow building blocks back). Stored in `data/derivs/`, read with
+`baat.data.derivs.load_funding`, `load_metrics`, `load_flow`. `--check`
+compares the mirror's candles with reference set v3 (both are Binance data,
+so they should match) and summarises funding per coin.
+
+### CME futures and the options expiry calendar
+
+```bash
+python scripts/import_market_extras.py
+```
+
+CME bitcoin futures candles from Yahoo Finance (daily since 2017, hourly for
+about two years) for the weekend-gap idea, and the Deribit expiry calendar
+(08:00 UTC Fridays; monthly and quarterly marked) built from the rule.
+Stored in `data/extras/`.
+
 ### Adding more data (manual downloads)
 
 1. **Download** Binance spot monthly **1m** klines (other timeframes are built

@@ -11,7 +11,7 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs scripts/check_data_sources.py and imports v4 (fresh universe)
+1. Owner imports v4 (fresh universe), the derivatives data and the market extras
 2. Build: funding/open-interest downloader for the usable sources; regime
    switch + bear candidates + portfolio risk control (H2 design on 33 coins)
 3. Then flow/event ideas, Hyperliquid wallet study, paper runner
@@ -22,6 +22,27 @@ Tags used below:
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: Step 1 data: funding, open interest, order flow, CME, expiries
+
+The data-source check showed this machine's network policy blocks trading
+sites (exchange APIs, Hyperliquid, Tardis) but allows Hugging Face, Yahoo
+Finance and Deribit. Everything below comes from those.
+
+### Added
+- `baat.data.derivs` + `scripts/import_derivs.py`: funding history, 5-minute
+  open interest and long/short ratios, and order-flow candles (with taker buy
+  volume) from the Hugging Face mirror `linxy/USDT-M_Perpetual_Futures` of
+  Binance public data (currently trading coins only). `--check` compares the
+  mirror's candles with v3 and summarises funding.
+- `baat.data.extras` + `scripts/import_market_extras.py`: CME bitcoin futures
+  (Yahoo Finance, daily and hourly), weekend gaps, and the Deribit options
+  expiry calendar from its rule.
+- `experiments/universes/research_v3.txt`: the 33 research coins.
+- Also available on Hugging Face for later steps: `ironflow/hyperliquid-funding`,
+  `-open-interest`, `-liquidations` (CC-BY-4.0).
 
 ---
 

@@ -47,6 +47,8 @@ Thumbs.db
 
 # Data: only the frozen reference set is committed
 data/raw/
+data/derivs/
+data/extras/
 data/cache/
 *.csv
 !tests/fixtures/*.csv
