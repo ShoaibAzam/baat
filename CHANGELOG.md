@@ -23,6 +23,51 @@ Tags used below:
 
 ---
 
+## 2026-11-23: Findings from the v2/v3 research (summary)
+
+Results of the runs done between the builds below, in the order they were
+run (all on `train` unless noted; Sharpe = annualised, "median" = across coins).
+
+- **Entry study, multi-pattern, 5 coins:** no-confluence entries beat random
+  after 1d/3d/1w (+1.0% vs -0.06% at 3d, 964 entries) but not after 4h;
+  with the daily trend +2.48% vs +1.04% (longs, 3d); against it about zero.
+  Three confluence categories roughly doubled the edge per entry (+1.89% at
+  3d, 463 entries). Per coin, all 5 beat random at 3d (XRP, SOL, BNB strongest).
+- **Trend filter in backtests (5 coins):** 200-day filter made all 5 coins
+  profitable (median +4.5%) but random entries still often matched.
+- **Trend baselines (5 coins, 4h):** Donchian median Sharpe up to 1.18,
+  EMA trend up to 1.29, every setting profitable on 5/5; far ahead of the
+  pattern strategy (0.8-1.0).
+- **Exits (5 coins):** fixed 3R beat the TP ladder (median +12.3% vs +6.6%);
+  trails on 15m ATR worst. Stop study: the pattern stop was not the leak (only
+  7-8% of entries stopped out that would have been profitable); 1 daily ATR
+  gave the most per unit of risk (+0.54R at 1w, with-trend entries).
+- **Pattern vs channel entries:** same edge per entry for longs, channel 5x
+  more frequent; channel shorts lost, pattern shorts won (+1.60% vs -0.99%
+  for random at 1w). In backtests channel entries won (best median Sharpe
+  1.11 vs 0.62), so H1 failed.
+- **33 coins (v3), entry study:** long edge replicated (+2.69% vs +0.92% at
+  3d, 3,353 entries; 21/31 coins beat random); channel shorts no edge; pattern
+  shorts replicated (+1.33% vs -0.45% at 1w, 758 entries). Failing coins: DeFi,
+  old coins, coins in decline.
+- **12-coin core:** EMA 100 long only median Sharpe 1.16 (worst -0.02),
+  Donchian 0.96, pattern_trend best 0.93 (worst -1.11); 1h EMA worse (0.96,
+  worst -0.61); 1d Donchian worse (0.39-0.72). Performance follows the trend's
+  length in days.
+- **Finalists (equal 210-day windows):** EMA 100 dropped to 0.81 (the later
+  start skipped early bull legs); pattern shorts helped on the 12 coins
+  (0.89) but hurt on 19 new coins (0.37) and earned -0.02R in bear markets
+  over 31 coins; confluence, 200-day filter, slower EMAs, room-to-resistance
+  and range trading all worse. Over 31 coins EMA 150 best (median 0.63, 29/31
+  profitable, worst -0.48). EMA longs earned similar R in BTC bull and bear
+  regimes per trade on train.
+- **Portfolio (31 coins, one account):** EMA 150 Sharpe 1.73, +38.7%/yr,
+  worst drawdown -16% (weekly rebalancing, realistic costs); harsh costs
+  (slippage 0.1%, funding 0.03%/8h) Sharpe 1.44. Then H1b: validation passed
+  (Sharpe 1.59), holdout failed (Sharpe 0.27 in a bear year).
+
+---
+
 ## 2026-11-23: H1b failed its holdout
 
 Holdout (2025-12 to 2026-11, 27 coins, mostly a bear market): base case

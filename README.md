@@ -789,45 +789,69 @@ first candle. Trials are counted per data version (v1 and v2 separately).
 - [ ] Holds up with nearby parameter values
 - [ ] Run once on `holdout`; if it fails, go back and don't tune on the holdout
 
-## Roadmap
+## What we've learned so far
 
-Done: data layer, frozen reference set, S/R in a package, look-ahead-free
-levels, edge study, plug-in indicators, simulator, condition/strategy
-builder, risk module (incl. volatility targeting), experiment runner with
-Deflated Sharpe and a trial log. See [CHANGELOG.md](CHANGELOG.md).
+Train = 2020-2023, validation = 2024-01 to 2025-01, holdout = 2025-12 to
+2026-11 (reference set v3, up to 33 coins incl. delisted ones). Details and
+numbers per step are in [CHANGELOG.md](CHANGELOG.md); the two hypotheses are
+in `experiments/hypotheses/`.
 
-The framework is complete; next is the edge search. Data is limited to the
-current 10 months of BTCUSDT for now, so the framework can rule ideas out
-more reliably than it can confirm them.
+**What the market rewards**
+- **Trend, at multi-day horizons.** Pattern and channel breakouts in the
+  daily trend's direction beat random entries by about +1.8 to +2.0 points
+  after 3 days (33 coins, 21 of 31 beat random), but the first hours after
+  entry are flat or negative. Slow trend rules (4h EMA 100-150, i.e. 17-25
+  days) were the most robust strategies found; performance tracks the
+  trend's length in days, not the candle size (1h and 1d were worse than 4h).
+- **Patient exits.** Early profit-taking (TP ladders, trails on 15m
+  volatility) wasted the edge; trend exits capture it.
+- **Many coins at once.** One account trading the EMA 150 rule on 31 coins
+  had a Sharpe of 1.73 on train vs 0.63 for a typical single coin (average
+  correlation of the coins' strategy returns 0.30), worst drawdown -16%.
 
-**1. Edge search** (following the research summary, minus the data items)
-- Trend baseline: done as a first pass (Donchian, EMA trend). It is the
-  benchmark later ideas have to beat.
-- Edge study round 2: done (bounce vs sweep vs break, pivot vs round
-  levels). No robust edge; see CHANGELOG. Saved hypothesis for out-of-sample
-  data: failed sweeps of 4h pivot levels.
-- Volatility compression: done. Compression is followed by smaller moves
-  here, not bigger; squeeze breakouts don't work; filters barely change the
-  EMA-trend lead. See CHANGELOG.
-- Patterns: double top/bottom, head and shoulders, spring/upthrust, cup
-  and handle, flags/pennants, wedges/triangles, all with a visual review
-  gallery and a `pattern_breakout` strategy. 1m double tops/bottoms are more
-  accurate than random but untradeable at that scale after costs.
-- Current priority (owner): create strategies and review them visually now;
-  validate when more data is available. Multi-timeframe confluence is in
-  place to keep trade counts low and selective.
-- S/R scoring fixes, only where the edge study shows a gain.
-- Waiting on data access: funding, open interest and long/short ratio
-  filters; historical funding costs; more history and more assets.
+**What didn't work** (each tested against random entries and across coins)
+- Chart patterns as the long entry: no better than a plain channel breakout
+  (same edge per entry, 5x fewer trades). Pattern **shorts** beat random on
+  the entry study, but added nothing as part of a trend system across 31 coins.
+- Extra filters on the trend rule: confluence, a 200-day trend filter, and
+  "room to the next major daily resistance" all lowered median Sharpe.
+- Range trading between major daily S/R: best median Sharpe 0.52, fragile
+  to its settings, worst coins -1.4 to -2.3.
+- Earlier on BTC only: S/R bounce/sweep/break events and volatility
+  compression showed no robust edge.
 
-**2. Holdout check**
-- Run the final candidate once on `holdout`. If it fails, go back; don't
-  tune on the holdout.
+**Where it works and where it doesn't**
+- Weak or failing on DeFi tokens (UNI, AAVE, CRV), old coins (LTC, XMR) and
+  coins in long decline (TOMO, BLZ).
+- Trend following got out of collapsing coins (LUNA, FIL, AXS) instead of
+  riding them down.
+- **It earns in bull markets and protects capital in bear markets, but
+  doesn't earn in them** (holdout year: +2.8% vs -34% for holding).
 
-**3. Paper trading**
-- First pick an exchange that's legitimately reachable from your location:
-  Binance refuses this network, which likely includes its testnet.
-- Then run the strategy live on paper for weeks before using any money.
+**H1b (EMA 150 portfolio): passed validation, failed holdout.**
 
-**4. Live trading** with small size and hard limits: maximum loss per day,
-a kill switch, and alerts.
+| | Train | Validation | Holdout (bear year) |
+|---|---|---|---|
+| Per year | +38.7% | +35.7% | +3.0% |
+| Sharpe | 1.73 | 1.59 | 0.27 |
+| Worst drawdown | -16.3% | -18.0% | -12.4% |
+| Equal-weight hold, per year | +76% | +76% | -35% |
+
+All historical splits are now used; the next test of anything is forward
+(paper trading).
+
+**Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
+taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
+coins; funding about 11%/yr of position size at the 0.01%/8h baseline,
+often 3x that for longs in bull markets. Funding is the cost that matters
+most for a long-only trend strategy; weekly portfolio rebalancing costs
+under 0.1%/yr.
+
+## Next steps
+
+1. A live-signal paper-trading runner (an exchange you can legitimately use):
+   paper-trade H1b as the baseline and one successor written down in advance
+   (candidate: EMA trend long and short, plus interest on idle cash).
+2. Still open: entry studies per pattern family; a 5m entry check; labelling
+   pattern detections to measure detection accuracy.
+3. Only after months of forward results matching expectations: small real money.
