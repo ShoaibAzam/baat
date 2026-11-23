@@ -254,6 +254,13 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
     costs = PROFILES[exp.costs]
     combos = expand_grid(exp.grid)
     rows, fold_rows, equity, buy_hold, wf_rows = [], [], {}, {}, []
+    from ..data import timeframe_delta
+    for tf in exp.timeframes:
+        try:
+            timeframe_delta(tf)
+        except (ValueError, KeyError) as e:
+            raise ValueError(f"Unknown timeframe {tf!r} ({e}). In PowerShell an unquoted 1d turns into the "
+                             f"number 1: quote the list, e.g. --timeframes \"4h,1d\"") from e
     symbols = exp.symbol_list()
     multi = len(symbols) > 1
     version = exp.version or default_version()

@@ -45,6 +45,12 @@ def parse_horizon(text: str, timeframe: str) -> int:
     return n
 
 
+def _candles_in(span: str, timeframe: str) -> int:
+    units = {"m": "min", "h": "h", "d": "D", "w": "W"}
+    step = pd.Timedelta(int(timeframe[:-1]), unit=units[timeframe[-1]])
+    return int(pd.Timedelta(int(span[:-1]), unit=units[span[-1]]) / step)
+
+
 def entry_positions(signal: pd.Series, cooldown: int) -> np.ndarray:
     """Candles where a signal starts (was off the candle before), at least ``cooldown`` candles apart."""
     s = signal.fillna(False).to_numpy(bool)
@@ -169,7 +175,8 @@ def run_entry_edge(frames: dict, strategy_factory, horizons: list[str], timefram
     """
     say = progress or (lambda *_: None)
     hz = [parse_horizon(h, timeframe) for h in horizons]
-    cool = parse_horizon(cooldown, timeframe) if cooldown else hz[0]
+    # default gap between two entries in the same direction: 4 hours (or one candle on 4h and above)
+    cool = parse_horizon(cooldown, timeframe) if cooldown else max(1, _candles_in("4h", timeframe))
     c = PROFILES[costs]
     cost = 2 * (c.taker_fee + c.slippage)
     rng = np.random.default_rng(seed)

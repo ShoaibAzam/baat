@@ -660,6 +660,9 @@ daily-trend state, pooled over the coins. If the entry doesn't beat random
 here, no exit rule will make it a real edge. `--horizons`, `--trend-ma`
 change the windows and the trend definition.
 
+**PowerShell:** quote lists that contain `1d` (`--horizons "1d,3d,1w"`,
+`--timeframes "4h,1d"`); unquoted, PowerShell turns `1d` into the number 1.
+
 Two experiments go with it: `experiments/multi_pattern_trend.py` (daily
 trend filter on/off, longs vs shorts) and `experiments/multi_pattern_exits.py`
 (the same entries with eight exit styles). `run_experiment.py` prints a

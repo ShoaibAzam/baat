@@ -77,3 +77,15 @@ def test_trade_detail():
     assert d["long_trades"] == 2 and d["long_avg_r"] == pytest.approx(0.5) and d["short_avg_r"] == 0.5
     assert d["reach_3r"] == pytest.approx(1 / 3) and d["winners_gave_back_r"] == pytest.approx(1.0)
     assert d["avg_loss_r"] == -1.0
+
+
+def test_default_cooldown_is_four_hours():
+    from baat.experiments.entry_edge import _candles_in
+    assert _candles_in("4h", "15m") == 16 and _candles_in("4h", "4h") == 1 and _candles_in("4h", "1d") == 0
+
+
+def test_runner_rejects_unit_less_timeframes():
+    from baat.experiments import Experiment, run_experiment
+    with pytest.raises(ValueError, match="quote the list"):
+        run_experiment(Experiment(name="x", strategy="donchian_breakout", timeframes=["4h", "1"]), log_path=None,
+                       progress=None)

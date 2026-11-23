@@ -41,6 +41,14 @@ two problems found on the way and builds the pieces to test the combination.
   "measured_move" exit of `multi_pattern_exits.py`) silently fell back to a
   2R target, so step 4's "measured_move" rows were really 2R.
 
+- `entry_study.py` refuses horizons without a unit and `run_experiment.py`
+  refuses unknown timeframes, with a hint: in PowerShell an unquoted `1d`
+  becomes the number 1, so `--horizons 1d,3d,1w` arrived as "1,3,1w" (1 and
+  3 candles) and `--timeframes 4h,1d` as "4h,1" (the daily run was skipped
+  without a word). Quote such lists: `--horizons "1d,3d,1w"`.
+- The entry study's minimum gap between entries is now always 4 hours (it
+  followed the first horizon, so it changed with `--horizons`).
+
 ### Added
 - Stop study in `scripts/entry_study.py`: each entry held to the horizon
   unless a stop is hit first (pattern stop, 1-2x 4h ATR, 1-3x daily ATR),

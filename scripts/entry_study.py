@@ -57,7 +57,7 @@ def main() -> None:
     p.add_argument("--version", help="reference set (default: BAAT_REFERENCE_VERSION or v1)")
     p.add_argument("--horizons", default="4h,1d,3d,1w", help="how long after entry to measure, e.g. 4h,1d,3d,1w")
     p.add_argument("--trend-ma", type=int, default=200, help="daily moving average that defines the trend")
-    p.add_argument("--cooldown", help="minimum time between two entries in the same direction (default: first horizon)")
+    p.add_argument("--cooldown", help="minimum time between two entries in the same direction (default: 4h)")
     p.add_argument("--runs", type=int, default=200, help="random draws")
     p.add_argument("--warmup", type=int, default=500, help="candles skipped at the start of the data")
     p.add_argument("--out", type=Path, default=Path("output") / "entry_study")
@@ -76,6 +76,11 @@ def main() -> None:
         label = factory().name
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     horizons = [h.strip() for h in args.horizons.split(",") if h.strip()]
+    bare = [h for h in horizons if h.isdigit()]
+    if bare:
+        raise SystemExit(
+            f"--horizons got {args.horizons!r}: {', '.join(bare)} has no unit (m, h, d or w). In PowerShell an "
+            f"unquoted 1d turns into the number 1, so put the list in quotes: --horizons \"1d,3d,1w\"")
 
     # Indicators see all earlier history (a 200-day average is ready from the split's first day);
     # entries and their forward windows are counted only inside the split.
