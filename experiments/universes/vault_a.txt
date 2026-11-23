@@ -1,0 +1,51 @@
+# Vault A: sealed test period, Binance spot 2017-08 to 2019-12 (chosen 2026-11-23)
+#
+# Rule: every USDT spot pair in the Hugging Face dataset (rogerdehe/klines-binance,
+# 15m files) with data before 2019-07-01, minus stablecoins (TUSD, USDC). The vault is
+# the PERIOD before 2020-01-01, which no study in this project has used (research data
+# starts 2020). Includes the 2018 bear market (most coins fell 80-95%). Coins listed in
+# 2019 get little or no evaluation time after the 210-day warm-up and are skipped.
+# Spot only: no funding, and shorting wasn't possible on Binance then (perpetuals
+# started in late 2019), so short components are hypothetical here.
+#
+# Use: one-time confirmation test (test set vaultA in experiments/test_sets.json), only
+# through scripts/test_hypothesis.py. Format: symbol, first day of data.
+# 37 coins.
+
+BTCUSDT,2017-08-17
+ETHUSDT,2017-08-17
+BNBUSDT,2017-11-06
+NEOUSDT,2017-11-20
+LTCUSDT,2017-12-13
+QTUMUSDT,2018-03-19
+ADAUSDT,2018-04-17
+XRPUSDT,2018-05-04
+EOSUSDT,2018-05-28
+IOTAUSDT,2018-05-31
+XLMUSDT,2018-05-31
+ONTUSDT,2018-06-08
+TRXUSDT,2018-06-11
+ETCUSDT,2018-06-12
+ICXUSDT,2018-06-13
+NULSUSDT,2018-07-23
+VETUSDT,2018-07-25
+LINKUSDT,2019-01-16
+WAVESUSDT,2019-01-18
+ONGUSDT,2019-02-16
+HOTUSDT,2019-02-18
+FETUSDT,2019-02-28
+ZRXUSDT,2019-02-28
+BATUSDT,2019-03-04
+XMRUSDT,2019-03-15
+ZECUSDT,2019-03-21
+IOSTUSDT,2019-03-22
+CELRUSDT,2019-03-25
+OMGUSDT,2019-04-03
+THETAUSDT,2019-04-10
+ENJUSDT,2019-04-18
+MATICUSDT,2019-04-26
+ATOMUSDT,2019-04-29
+TFUELUSDT,2019-05-24
+ONEUSDT,2019-06-01
+FTMUSDT,2019-06-11
+ALGOUSDT,2019-06-22

@@ -524,7 +524,7 @@ def regime_gate(strategy: RuleStrategy, regime: str = "bull", ema_days: int = 10
     return s
 
 
-REGIME_COMPONENTS = ("bull_ema150", "bear_shorts", "bear_flush")
+REGIME_COMPONENTS = ("bull_ema150", "bull_flow", "bear_shorts", "bear_flush")
 
 
 def regime_component(component: str = "bull_ema150", regime_ema: int = 100, version: str | None = None,
@@ -532,11 +532,14 @@ def regime_component(component: str = "bull_ema150", regime_ema: int = 100, vers
     """One building block of a bull/bear system, gated by the BTC regime (for portfolios of components).
 
       bull_ema150   EMA 150 trend longs (H1b's rule) while BTC is above its ``regime_ema``-day EMA
+      bull_flow     ``trend_flow(**kw)`` (trend longs with positioning vetoes) while BTC is above it
       bear_shorts   EMA 100 trend shorts while BTC is below it
       bear_flush    flush (liquidation-wick) buys while BTC is below it
     """
     if component == "bull_ema150":
         return regime_gate(trend_finalist(system="ema150"), "bull", regime_ema, version)
+    if component == "bull_flow":
+        return regime_gate(trend_flow(**kw), "bull", regime_ema, version)
     if component == "bear_shorts":
         return regime_gate(trend_short(**kw), "bear", regime_ema, version)
     if component == "bear_flush":
@@ -596,6 +599,54 @@ def trend_finalist(system: str = "ema100", slope_bars: int = 5, setup_tf: str = 
     return s
 
 
+def trend_flow(system: str = "ema150", max_funding: float | None = None, funding_days: float = 3,
+               max_oi_rise: float | None = None, oi_days: float = 7, min_taker: float | None = None,
+               taker_hours: float = 24, exit_funding: float | None = None,
+               avoid_expiry_days: float | None = None) -> RuleStrategy:
+    """A finalist trend system with vetoes from derivatives positioning, order flow and the expiry calendar.
+
+    Each option is off when None:
+      max_funding        no new long while funding over ``funding_days`` is above this per year
+                         (crowded longs), e.g. 0.5
+      max_oi_rise        no new long after open interest rose more than this over ``oi_days``
+                         (leverage piling in), e.g. 0.3
+      min_taker          no new long while market buyers' share of volume over ``taker_hours``
+                         is below this (sellers in control), e.g. 0.48
+      exit_funding       also close longs when funding goes above this per year
+      avoid_expiry_days  no new long within this many days of a monthly options expiry
+    Where a coin has no derivatives data (delisted coins, early years) the vetoes don't apply
+    and it trades as the plain system (``baat.signals.market_data``).
+    """
+    from dataclasses import replace
+
+    from .market_data import days_to_expiry, funding_rate, open_interest_change, taker_buy_share
+
+    base = trend_finalist(system=system)
+    s = replace(base, params=dict(base.params))
+    vetoes = []
+    if max_funding is not None:
+        vetoes.append(funding_rate(funding_days) > max_funding)
+    if max_oi_rise is not None:
+        vetoes.append(open_interest_change(oi_days) > max_oi_rise)
+    if min_taker is not None:
+        vetoes.append(taker_buy_share(taker_hours) < min_taker)
+    if avoid_expiry_days is not None:
+        vetoes.append(days_to_expiry("monthly") < avoid_expiry_days)
+    for v in vetoes:
+        s.long_entry = s.long_entry & ~v
+    if exit_funding is not None:
+        s.long_exit = s.long_exit | (funding_rate(funding_days) > exit_funding)
+    opts = dict(max_funding=max_funding, funding_days=funding_days, max_oi_rise=max_oi_rise, oi_days=oi_days,
+                min_taker=min_taker, taker_hours=taker_hours, exit_funding=exit_funding,
+                avoid_expiry_days=avoid_expiry_days)
+    on = {k: v for k, v in opts.items() if v is not None and k in
+          ("max_funding", "max_oi_rise", "min_taker", "exit_funding", "avoid_expiry_days")}
+    s.name = f"flow_{system}" + "".join(f"_{k}{v:g}" for k, v in on.items())
+    s.notes = f"{system} with vetoes {on or 'none'}"
+    s.params = dict(system=system, **opts)
+    return s
+
+
 def price_close_tf(tf):
     from .conditions import price
     return price("close", tf=tf)
@@ -605,6 +656,7 @@ LIBRARY = {
     "multi_pattern": multi_pattern,
     "pattern_trend": pattern_trend,
     "trend_finalist": trend_finalist,
+    "trend_flow": trend_flow,
     "range_trade": range_trade,
     "trend_short": trend_short,
     "flush_buy": flush_buy,

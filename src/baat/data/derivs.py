@@ -149,6 +149,8 @@ def download_derivs(symbols, kinds=("funding", "metrics"), tf: str = "15m", dest
 
 
 def _load(symbol: str, kind: str, tf: str = "15m") -> pd.DataFrame:
+    from ..validation.ledger import check_symbol_open
+    check_symbol_open(symbol)            # test-set coins (v4, vault B) only open inside a recorded test
     p = store_path(symbol, kind, tf)
     if not p.exists():
         raise FileNotFoundError(f"No {kind} data for {symbol} in {store_dir()}: run scripts/import_derivs.py")

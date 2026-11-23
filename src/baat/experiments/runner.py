@@ -261,11 +261,12 @@ def btc_regime(version: str | None, trend_days: int = 200) -> pd.Series | None:
     Indexed by UTC day; ``None`` when BTCUSDT isn't in the reference set.
     Used to split results into bull (BTC above) and bear (below) markets.
     """
+    from ..data.load import btc_daily_close
     try:
-        d = load_ohlcv("BTCUSDT", "1d", version=version)
+        c = btc_daily_close(version)
     except (FileNotFoundError, KeyError, ValueError):
         return None
-    up = (d["close"] > d["close"].rolling(trend_days).mean()).where(d["close"].rolling(trend_days).count() == trend_days)
+    up = (c > c.rolling(trend_days).mean()).where(c.rolling(trend_days).count() == trend_days)
     # the regime on day D is known at its start only from day D-1's close
     return up.shift(1).rename("btc_bull")
 
@@ -321,7 +322,7 @@ def _run_unit(exp: Experiment, sym: str, tf: str, multi: bool, version: str, reg
         return {"skip": f"  {msg}: skipped"}
     bounds = np.linspace(begin, len(df), exp.folds + 1).astype(int)
     start = df.index[bounds[0]]
-    cache = FeatureCache(df)
+    cache = FeatureCache(df, symbol=sym)
     bh = buy_and_hold(df, exp.budget, costs, start=start)
     bh_folds = [float(bh.iloc[bounds[k + 1] - 1 - bounds[0]] / bh.iloc[bounds[k] - bounds[0]] - 1)
                 if k else float(bh.iloc[bounds[1] - 1 - bounds[0]] / exp.budget - 1)

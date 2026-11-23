@@ -76,7 +76,7 @@ def _iso(ts: pd.Timestamp) -> str:
 def write_reference(frames: dict, version: str, splits: dict, timeframes=("1m", "15m", "1h", "4h", "1d"),
                     base_timeframe: str = "1m", local_only: bool = False, allow_gaps: bool = False,
                     source: str = "", notes: str = "", extra_files: dict | None = None,
-                    root: Path | None = None, log=print) -> dict:
+                    root: Path | None = None, log=print, sealed: str | None = None) -> dict:
     """Write a new, write-once reference set for one or more symbols.
 
     frames : {symbol: canonical candles on ``base_timeframe``}. Coarser
@@ -85,6 +85,8 @@ def write_reference(frames: dict, version: str, splits: dict, timeframes=("1m", 
     local_only : keep parquet files out of git (a .gitignore is written)
         and commit only the manifest, whose checksums still pin the data.
     extra_files : {file name: DataFrame} saved alongside (e.g. funding rates).
+    sealed : name of the test set this data is (e.g. "vaultA"); its candles then only load
+        inside a recorded test (``baat.validation.ledger``).
     Returns the manifest.
     """
     from datetime import datetime, timezone
@@ -141,6 +143,8 @@ def write_reference(frames: dict, version: str, splits: dict, timeframes=("1m", 
         "local_only": bool(local_only),
         "files": files,
     }
+    if sealed:
+        manifest["sealed"] = sealed
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     log(f"Wrote {out / MANIFEST}")
     return manifest

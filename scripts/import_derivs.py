@@ -21,6 +21,15 @@ from pathlib import Path
 from baat.cli import setup_console
 from baat.data import load_ohlcv
 from baat.data.derivs import KINDS, compare_candles, download_derivs, funding_summary, load_flow, load_funding
+from baat.validation import SealedDataError, check_symbol_open
+
+
+def is_test_coin(sym: str) -> bool:
+    try:
+        check_symbol_open(sym)
+        return False
+    except SealedDataError:
+        return True
 
 
 def read_symbols_file(path: Path) -> list[str]:
@@ -54,6 +63,11 @@ def main() -> None:
 
     if not args.check:
         return
+    hidden = [s for s in symbols if is_test_coin(s)]
+    if hidden:
+        print(f"\n{len(hidden)} of these coins belong to a test set (v4 or a vault): downloaded, but left out "
+              f"of the check so nothing about them is shown.")
+        symbols = [s for s in symbols if s not in hidden]
     print(f"\nCheck: mirror candles vs reference {args.ref_version} ({args.flow_tf}), where both have data")
     print(f"{'coin':<14}{'shared':>9}{'close diff med':>16}{'max':>10}{'identical':>11}{'vol ratio':>11}")
     for sym in symbols:

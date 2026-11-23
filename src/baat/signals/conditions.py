@@ -345,11 +345,11 @@ _BTC_CACHE: dict = {}
 
 
 def _btc_daily_close(version: str | None) -> pd.Series:
-    from ..data import load_ohlcv
+    from ..data.load import btc_daily_close
     from ..data.reference import default_version
     v = version or default_version()
     if v not in _BTC_CACHE:
-        _BTC_CACHE[v] = load_ohlcv("BTCUSDT", "1d", version=v)["close"]
+        _BTC_CACHE[v] = btc_daily_close(v)     # falls back to v3 for sets without BTC
     return _BTC_CACHE[v]
 
 

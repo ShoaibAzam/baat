@@ -105,6 +105,8 @@ def load_ohlcv(
     timeframe_delta(timeframe)  # validates the name
     version = version or default_version()
     if source == "reference":
+        from ..validation.ledger import check_version_open
+        check_version_open(version)          # test sets (v4, vaults) only open inside a recorded test
         df = _load_reference(symbol, timeframe, version)
         if split is not None:
             lo, hi = split_bounds(split, version)
@@ -121,4 +123,22 @@ def load_ohlcv(
         df = _load_cache(symbol, timeframe)
     else:
         raise ValueError(f"Unknown source {source!r}; use 'reference' or 'cache'")
-    return _slice(df, start, end)
+    out = _slice(df, start, end)
+    out.attrs["symbol"] = symbol             # lets features find the coin's other data (funding, ...)
+    return out
+
+
+BTC_FALLBACK = ("v3",)
+
+
+def btc_daily_close(version: str | None = None) -> pd.Series:
+    """BTCUSDT daily closes from reference ``version``, or, if that set has no BTC (e.g. v4 and
+    the vault B sets, which hold other coins), from the first of ``BTC_FALLBACK`` and the
+    default version that does. BTC is context there (the market regime), not the test subject."""
+    tried = []
+    for v in dict.fromkeys([version or default_version(), *BTC_FALLBACK, default_version()]):
+        try:
+            return load_ohlcv("BTCUSDT", "1d", version=v)["close"]
+        except FileNotFoundError:
+            tried.append(v)
+    raise FileNotFoundError(f"No BTCUSDT daily data in reference sets {tried}")

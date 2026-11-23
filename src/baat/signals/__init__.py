@@ -23,6 +23,9 @@ from .conditions import (
     major_support, major_resistance, room_to_major, in_range, rejected_major,
     btc_regime, btc_bull, btc_bear, flush_candle,
 )
+from .market_data import (
+    crowded_longs, cme_gap, days_to_expiry, funding_rate, long_short_ratio, open_interest_change, taker_buy_share,
+)
 from .core import (
     NEVER, Condition, Feature, FeatureCache, RuleStrategy, at_least, at_least_categories, category_score,
     score,
@@ -40,4 +43,6 @@ __all__ = [
     "structure_break", "divergence", "trending", "ranging", "zone_level", "at_zone", "level",
     "major_support", "major_resistance", "room_to_major", "in_range", "rejected_major",
     "btc_regime", "btc_bull", "btc_bear", "flush_candle",
+    "funding_rate", "open_interest_change", "long_short_ratio", "taker_buy_share", "days_to_expiry", "cme_gap",
+    "crowded_longs",
 ]

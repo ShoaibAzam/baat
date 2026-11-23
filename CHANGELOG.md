@@ -11,18 +11,56 @@ Tags used below:
 
 ## Next up
 
-1. Decide what to paper-trade forward (H2 failed on fresh coins; see H2.md),
-   and whether to define the trading universe by a liquidity rule
-2. Build: funding/open-interest downloader for the usable sources; regime
-   switch + bear candidates + portfolio risk control (H2 design on 33 coins)
-3. Then flow/event ideas, Hyperliquid wallet study, paper runner
-4. Still open: per-family entry studies, 5m check
-2. Phase C: daily/weekly level awareness, range trading (regime-switched)
-3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
-4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
-   tune detectors against the labels; a loader for the funding-rate files
-5. A portfolio backtest (all coins at once, shared risk); then an exchange you
-   can legitimately reach, and paper trading
+1. H3 exploration on the research coins (`experiments/h3_candidates.py`):
+   import derivatives data for them, compare, gate the best candidate
+2. If one passes: hypothesis file, one test on v4, then a vault
+3. Paper-trading runner (another machine) for the execution check
+4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
+
+---
+
+## 2026-11-23: Validation without waiting: gate, test ledger, sealed vaults, positioning features
+
+Historical tests weren't really exhausted: the dataset still holds data no
+study has touched, and most overfit ideas can be rejected on seen data.
+
+- **Test sets and ledger** (`experiments/test_sets.json`,
+  `experiments/test_ledger.jsonl`, `baat.validation.ledger`): v4 stays usable
+  as a reusable test set, at most 5 uses, the k-th needing a probabilistic
+  Sharpe of 1 - 0.05/k (H2 recorded as use 1, so the next needs 0.975).
+  Sealed vaults for one-time confirmation: `vaultA` = Binance spot
+  2017-08 to 2019-12 (37 coins incl. BTC from the 15m files; the 2018 bear
+  market; no study has used anything before 2020) and `vaultB1`-`vaultB4` =
+  344 futures coins in neither research nor fresh universe, listed before
+  2025-06, shuffled with a fixed seed into four batches of 86 (only names and
+  listing dates were looked at).
+- **Guard**: candles of a test set's version (or a manifest marked `sealed`)
+  and derivatives data of its coins raise `SealedDataError` unless
+  `BAAT_TEST_OPEN` names that set. `import_hf_klines.py --sealed NAME`.
+- **`scripts/gate.py`**: PBO (combinatorially symmetric CV), CPCV of "pick
+  the best" (28 splits, purged), deflated Sharpe over all logged portfolio
+  trials, permutation test on shuffled candles, neighbours, breadth; JSON report.
+- **`scripts/test_hypothesis.py`**: refuses uncommitted hypothesis files or
+  ones without a `criteria` block; records the use before running; checks
+  criteria + the ledger bar; prints the result table. `TEMPLATE.md` added.
+- **Portfolio trial log** (`experiments/portfolio_trials.jsonl`): every
+  `compare_portfolios.py` / gate candidate run on a design set; seeded with an
+  estimate of 20 earlier runs on the research coins. `compare_portfolios.py`
+  also saves all candidates' daily returns (the gate reuses them with --daily).
+- **Liquidity-ranked universe**: `run_portfolio(universe=dict(top=N))` trades
+  the N coins with the highest trailing 30-day dollar volume, re-chosen
+  monthly (no hindsight in the coin list; H2's failure pointed here).
+- **Positioning, flow and calendar features** (`baat.signals.market_data`):
+  `funding_rate`, `open_interest_change`, `long_short_ratio`,
+  `taker_buy_share`, `days_to_expiry`, `cme_gap`, all aligned to when the data
+  was published, NaN where a coin has none. `trend_flow` adds them as vetoes
+  to a finalist trend system; `regime_component("bull_flow")`.
+- **Permutation runs**: `run_portfolio(permute_seed=...)`. **BTC regime on
+  sets without BTC** (v4, vault B) falls back to v3's BTC (`btc_daily_close`).
+- `load_ohlcv` records the symbol in `df.attrs`; `FeatureCache(df, symbol=)`.
+- `experiments/h3_candidates.py`: 13 exploration candidates (funding / open
+  interest / taker / expiry vetoes, top 10/15/20 by volume), with NEIGHBOURS.
+- Tests: `test_validation.py`, `test_market_data.py` (405 passing).
 
 ---
 

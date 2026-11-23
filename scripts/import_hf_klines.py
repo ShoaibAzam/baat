@@ -16,6 +16,12 @@ Examples:
     python scripts/import_hf_klines.py --symbols BTCUSDT,ETHUSDT --timeframe 15m --version v2-15m
     python scripts/import_hf_klines.py --symbols BTCUSDT --split train=2021-01-01:2024-01-01 --split test=2024-01-01:
 
+Sealed test data (vaults; see experiments/test_sets.json): --sealed NAME marks the set,
+so its candles only load inside scripts/test_hypothesis.py. The import itself shows
+only candle counts and dates, never prices:
+    python scripts/import_hf_klines.py --symbols-file experiments/universes/vault_a.txt --market spot --timeframe 15m --end 2020-01-01 --version vaultA --split vault=: --no-funding --sealed vaultA
+    python scripts/import_hf_klines.py --symbols-file experiments/universes/vault_b1.txt --timeframe 15m --version vaultB1 --split vault=: --sealed vaultB1
+
 Splits: by default futures data is cut into
     train       2020-01-01 to 2024-01-01   develop and tune here
     validation  2024-01-01 to 2025-02-01   check what survived training
@@ -120,12 +126,16 @@ def main() -> None:
     p.add_argument("--compare-v1", action="store_true",
                    help="compare BTCUSDT with data/reference/v1 where they overlap (2025-02 to 2025-12)")
     p.add_argument("--check-only", action="store_true", help="download, check and compare; write nothing")
+    p.add_argument("--sealed", metavar="TEST_SET",
+                   help="mark the set as sealed test data of this test set (e.g. vaultA); no price comparisons")
     p.add_argument("--keep-in-git", action="store_true",
                    help="don't add a .gitignore for the parquet files (they are usually too big for GitHub)")
     args = p.parse_args()
 
     if not args.symbols and not args.symbols_file:
         raise SystemExit("give --symbols or --symbols-file")
+    if args.sealed and args.compare_v1:
+        raise SystemExit("--compare-v1 shows prices; don't use it with --sealed")
     symbols = [s.strip().upper() for s in (args.symbols or "").split(",") if s.strip()]
     if args.symbols_file:
         symbols += read_symbols_file(args.symbols_file)
@@ -223,10 +233,16 @@ def main() -> None:
             frames, args.version, splits, timeframes=stored, base_timeframe=base,
             local_only=not args.keep_in_git, allow_gaps=True, extra_files=extra,
             source=f"Hugging Face dataset {REPO_ID}, {args.market} {base} (Binance klines, third-party copy)",
-            notes="OHLCV only: no taker-buy volume, quote volume or trade count.",
+            notes="OHLCV only: no taker-buy volume, quote volume or trade count."
+                  + (f" Sealed test data of test set {args.sealed}." if args.sealed else ""),
+            sealed=args.sealed,
         )
     except FileExistsError as e:
         raise SystemExit(f"{e}\nPick another --version, or delete that folder to rebuild it.")
+    if args.sealed:
+        print(f"\nDone. {args.version} is sealed test data ({args.sealed}): it only opens inside "
+              f"scripts/test_hypothesis.py --test-set {args.sealed}. Don't chart or study it.")
+        return
     print(f"\nDone. Use it with BAAT_REFERENCE_VERSION={args.version} (or version='{args.version}' in "
           f"load_ohlcv / Experiment), e.g.\n  python scripts/backtest.py --symbol {next(iter(frames))} "
           f"--tf 4h --split train")

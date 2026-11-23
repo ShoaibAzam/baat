@@ -76,7 +76,7 @@ def _accepts(fn, name: str) -> bool:
 
 def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, split: str, risk: Risk | None,
                  costs, warmup: int, warmup_days: float, start: str | None, end: str | None,
-                 real_funding: bool = False) -> dict:
+                 real_funding: bool = False, permute_seed: int | None = None) -> dict:
     """One coin: daily strategy returns and daily buy-and-hold returns over its evaluation window.
 
     ``factory`` may also be a list of ``(factory, params)`` components (e.g. a bull and a bear
@@ -84,6 +84,8 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
     returns add up (they are meant to be active at different times).
     With ``real_funding``, positions pay/receive the coin's actual funding where
     ``baat.data.derivs`` has it (flat rate elsewhere).
+    With ``permute_seed``, the coin's candles are shuffled first (``baat.validation.permutation``):
+    the same strategy on a path with nothing to find, for the permutation test.
     """
     try:
         df, begin = _window(sym, tf, version, split, warmup, warmup_days, start, end)
@@ -91,6 +93,11 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
         return {"symbol": sym, "skip": str(e)}
     if len(df) - begin < 10:
         return {"symbol": sym, "skip": "not enough data in the window"}
+    if permute_seed is not None:
+        from ..validation.permutation import permute_candles, symbol_seed
+        attrs = dict(df.attrs)
+        df = permute_candles(df, symbol_seed(permute_seed, sym))
+        df.attrs.update(attrs)
     comps = factory if isinstance(factory, (list, tuple)) else [(factory, params)]
     fund = None
     if real_funding:
@@ -100,7 +107,7 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
         except FileNotFoundError:
             fund = None
     cm = costs if isinstance(costs, CostModel) else PROFILES[costs]
-    cache = FeatureCache(df)
+    cache = FeatureCache(df, symbol=sym)
     daily, expo, trades, fees, funding = None, None, 0, 0.0, 0.0
     for fac, prm in comps:
         prm = dict(prm or {})
@@ -126,7 +133,9 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
         m = res.metrics
         trades, fees, funding = trades + m["trades"], fees + m["fees"], funding + m["funding"]
     px = df["close"][df.index >= df.index[begin]].resample("1D").last().dropna()
+    dollar_volume = (df["close"] * df["volume"]).resample("1D").sum()
     return {"symbol": sym, "strategy": daily, "hold": px.pct_change(fill_method=None).dropna(),
+            "dollar_volume": dollar_volume,
             "exposure": expo, "trades": trades, "total_return": float((1 + daily).prod() - 1),
             "fees": fees, "funding": funding, "real_funding": fund is not None,
             "start": df.index[begin], "end": df.index[-1]}
@@ -184,6 +193,31 @@ def combine(daily: pd.DataFrame, exposure: pd.DataFrame | None = None, rebalance
     return pd.Series(out, index=idx), cost_sum
 
 
+def liquidity_mask(dollar_volume: pd.DataFrame, active: pd.DataFrame, top: int, lookback_days: int = 30,
+                   every: str = "monthly") -> pd.DataFrame:
+    """Which coins are in the universe each day: the ``top`` coins by average daily dollar volume
+    over the previous ``lookback_days`` days, among those trading, re-chosen on the first day of
+    each month (or week). Uses only volume up to the day before (no look-ahead).
+    """
+    days = active.index
+    dv = dollar_volume.reindex(columns=active.columns)
+    trailing = dv.rolling(lookback_days, min_periods=max(5, lookback_days // 3)).mean().shift(1).reindex(days)
+    if every == "monthly":
+        new = np.r_[True, days.month[1:] != days.month[:-1]]
+    elif every == "weekly":
+        wk = days.isocalendar().week.to_numpy()
+        new = np.r_[True, wk[1:] != wk[:-1]]
+    else:
+        raise ValueError("every must be monthly or weekly")
+    mask = pd.DataFrame(np.nan, index=days, columns=active.columns)
+    for i in np.flatnonzero(new):
+        d = days[i]
+        cand = trailing.loc[d].where(active.loc[d]).dropna()
+        chosen = set(cand.nlargest(top).index)
+        mask.iloc[i] = [1.0 if c in chosen else 0.0 for c in active.columns]
+    return mask.ffill().fillna(0.0).astype(bool)
+
+
 def _stats(daily: pd.Series) -> dict:
     daily = daily.dropna()
     if len(daily) < 2:
@@ -215,17 +249,26 @@ class PortfolioResult:
     active: pd.Series            # coins trading each day
     skipped: list
     scale: pd.Series | None = None   # account scale from the volatility overlay, if used
+    universe: pd.DataFrame | None = None   # True where a coin was in the liquidity-ranked universe
 
 
 def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", version: str | None = None,
                   split: str = "train", risk: Risk | None = None, costs="binance_usdm", warmup: int = 200,
                   warmup_days: float = 210, start: str | None = None, end: str | None = None, jobs: int = 1,
                   rebalance: str = "daily", rebalance_cost: float | None = None,
-                  real_funding: bool = False, overlay: dict | None = None,
-                  progress=print) -> PortfolioResult:
+                  real_funding: bool = False, overlay: dict | None = None, universe: dict | None = None,
+                  permute_seed: int | None = None, progress=print) -> PortfolioResult:
+    """One account across ``symbols`` (see the module notes).
+
+    universe : e.g. ``dict(top=20, lookback_days=30, every="monthly")``: trade only the ``top``
+        coins by trailing dollar volume, re-chosen each month (``liquidity_mask``), instead of
+        every coin in ``symbols``. A rule that picks coins as they were then, not with hindsight.
+    permute_seed : run on shuffled candles (permutation test; see ``coin_returns``).
+    """
     say = progress or (lambda *_: None)
     params = params or {}
-    args = (factory, params, tf, version, split, risk, costs, warmup, warmup_days, start, end, real_funding)
+    args = (factory, params, tf, version, split, risk, costs, warmup, warmup_days, start, end, real_funding,
+            permute_seed)
     if jobs > 1 and len(symbols) > 1:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
@@ -243,6 +286,19 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
     daily = pd.DataFrame({o["symbol"]: o["strategy"] for o in outs}).sort_index()
     expo = pd.DataFrame({o["symbol"]: o["exposure"] for o in outs}).reindex(daily.index).fillna(0.0)
     hold_d = pd.DataFrame({o["symbol"]: o["hold"] for o in outs}).reindex(daily.index)
+    umask = None
+    if universe:
+        dv = pd.DataFrame({o["symbol"]: o["dollar_volume"] for o in outs})
+        dv.index = dv.index.tz_convert(daily.index.tz) if dv.index.tz is not None else dv.index
+        umask = liquidity_mask(dv, daily.notna(), **universe)
+        daily, hold_d = daily.where(umask), hold_d.where(umask)
+        expo = expo.where(umask, 0.0)
+        keep = [c for c in daily.columns if daily[c].notna().any()]
+        daily, hold_d, expo = daily[keep], hold_d[keep], expo[keep]
+        outs = [o for o in outs if o["symbol"] in keep]
+        for o in outs:
+            d = daily[o["symbol"]].dropna()
+            o["strategy"], o["total_return"] = d, float((1 + d).prod() - 1)
     cm = costs if isinstance(costs, CostModel) else PROFILES[costs]
     rc = (cm.taker_fee + cm.slippage) if rebalance_cost is None else rebalance_cost
     port, reb_cost = combine(daily, expo, rebalance, rc)
@@ -255,7 +311,8 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
     btc = hold_d["BTCUSDT"].dropna() if "BTCUSDT" in hold_d else pd.Series(dtype=float)
     if btc.empty:
         try:
-            b = load_ohlcv("BTCUSDT", "1d", version=version)["close"]
+            from ..data.load import btc_daily_close
+            b = btc_daily_close(version)
             btc = b.ffill().pct_change(fill_method=None).reindex(daily.index).dropna()
         except (FileNotFoundError, KeyError, ValueError):
             pass
@@ -283,7 +340,8 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
 
     regime = pd.DataFrame()
     try:
-        b = load_ohlcv("BTCUSDT", "1d", version=version)["close"]
+        from ..data.load import btc_daily_close
+        b = btc_daily_close(version)
         bull = (b > b.rolling(200).mean()).where(b.rolling(200).count() == 200).shift(1)
         state = bull.reindex(port.index)
         rows = []
@@ -311,8 +369,11 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
     stats["costs"]["real_funding_coins"] = int(sum(o.get("real_funding", False) for o in outs))
     if scale is not None:
         stats["overlay"] = {**overlay, "average_scale": float(scale.mean()), "max_scale_used": float(scale.max())}
+    if umask is not None:
+        stats["universe"] = {**universe, "coins_ever_in": len(daily.columns),
+                             "average_in": float(daily.notna().sum(axis=1).mean())}
     return PortfolioResult(daily, port, hold, btc, coins, stats, yearly, regime, correlation,
-                           daily.notna().sum(axis=1), skipped, scale)
+                           daily.notna().sum(axis=1), skipped, scale, umask)
 
 
 def scaled(daily: pd.Series, target_vol: float) -> dict:
@@ -323,3 +384,62 @@ def scaled(daily: pd.Series, target_vol: float) -> dict:
     """
     k = target_vol / (daily.std() * np.sqrt(DAYS))
     return {"scale": k, **_stats(daily * k)}
+
+
+# --- trial log for portfolio candidates -------------------------------------------------
+# Every portfolio run on a given design set (same coins, data version and split) is one
+# trial; the deflated Sharpe of a chosen candidate counts them all (scripts/gate.py).
+
+PORTFOLIO_LOG = __import__("pathlib").Path(__file__).resolve().parents[3] / "experiments" / "portfolio_trials.jsonl"
+
+
+def universe_key(symbols) -> str:
+    """Short fingerprint of a coin list (order doesn't matter)."""
+    import hashlib
+    return hashlib.sha1(",".join(sorted(s.upper() for s in symbols)).encode()).hexdigest()[:12]
+
+
+def log_portfolio_trial(name: str, symbols, version: str | None, split: str, daily: pd.Series,
+                        settings: dict | None = None, path=None) -> dict:
+    import json
+    import os
+    from datetime import datetime, timezone
+
+    from ..data.reference import default_version
+    from .runner import _git_commit
+
+    d = daily.dropna()
+    sr = float(d.mean() / d.std()) if len(d) > 1 and d.std() > 0 else float("nan")
+    rec = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "name": name,
+           "version": version or default_version(), "split": split, "universe": universe_key(symbols),
+           "coins": len(list(symbols)), "sr_daily": sr, "sharpe": sr * np.sqrt(DAYS) if sr == sr else sr,
+           "days": len(d), "settings": settings or {}, "commit": _git_commit()}
+    p = __import__("pathlib").Path(path or os.environ.get("BAAT_PORTFOLIO_LOG", PORTFOLIO_LOG))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+    return rec
+
+
+def portfolio_trials(symbols, version: str | None, split: str, path=None) -> tuple[int, list[float]]:
+    """(number of trials logged on this design set, their per-day Sharpe ratios where known)."""
+    import json
+    import os
+
+    from ..data.reference import default_version
+
+    p = __import__("pathlib").Path(path or os.environ.get("BAAT_PORTFOLIO_LOG", PORTFOLIO_LOG))
+    if not p.exists():
+        return 0, []
+    key, v = universe_key(symbols), version or default_version()
+    n, srs = 0, []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        if r.get("universe") == key and r.get("version") == v and r.get("split") == split:
+            n += int(r.get("count", 1))
+            sr = r.get("sr_daily")
+            if sr is not None and sr == sr and "count" not in r:
+                srs.append(float(sr))
+    return n, srs

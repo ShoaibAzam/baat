@@ -50,8 +50,11 @@ def align_higher(values: pd.DataFrame | pd.Series, higher_step: pd.Timedelta,
 class FeatureCache:
     """Computes each (indicator, parameters, timeframe) once per data frame."""
 
-    def __init__(self, df: pd.DataFrame):
+    def __init__(self, df: pd.DataFrame, symbol: str | None = None):
         self.df = df
+        # the coin, for features that read its other data (funding, open interest, ...);
+        # load_ohlcv records it in df.attrs
+        self.symbol = symbol or df.attrs.get("symbol")
         self._store: dict = {}
         self._higher: dict = {}
         self.base_step = _step(df.index)

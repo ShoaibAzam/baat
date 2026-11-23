@@ -191,7 +191,7 @@ def run_entry_edge(frames: dict, strategy_factory, horizons: list[str], timefram
         strat = strategy_factory()
         if not isinstance(strat, RuleStrategy):
             raise TypeError("entry study needs a rule-based strategy")
-        cache = FeatureCache(df)
+        cache = FeatureCache(df, symbol=sym)
         sig = strat.signals(df, cache)
         trend_up = (price("close", tf=trend_tf) > ind("sma", length=trend_ma, tf=trend_tf)).evaluate(cache)
         trend_known = ind("sma", length=trend_ma, tf=trend_tf).evaluate(cache).notna().to_numpy()

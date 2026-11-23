@@ -1,0 +1,63 @@
+{
+  "_about": "Test sets for scripts/test_hypothesis.py. 'reusable': may be used up to max_uses times; the k-th use must reach a probabilistic Sharpe of at least 1 - alpha/k. 'sealed': used once. Candles of a guarded version only load while BAAT_TEST_OPEN names its test set (test_hypothesis.py sets it). guard_symbols: the coins' derivatives data is guarded too.",
+  "v4": {
+    "kind": "reusable",
+    "version": "v4",
+    "universe": "experiments/universes/fresh_v4.txt",
+    "split": "all",
+    "max_uses": 5,
+    "alpha": 0.05,
+    "guard_symbols": true,
+    "description": "106 coins listed by 2021, never used for design; H2 was its first use"
+  },
+  "vaultA": {
+    "kind": "sealed",
+    "version": "vaultA",
+    "universe": "experiments/universes/vault_a.txt",
+    "split": "all",
+    "max_uses": 1,
+    "alpha": 0.05,
+    "guard_symbols": false,
+    "description": "Binance spot 2017-08 to 2019-12 (37 coins), incl. the 2018 bear market"
+  },
+  "vaultB1": {
+    "kind": "sealed",
+    "version": "vaultB1",
+    "universe": "experiments/universes/vault_b1.txt",
+    "split": "all",
+    "max_uses": 1,
+    "alpha": 0.05,
+    "guard_symbols": true,
+    "description": "never-used futures coins, batch 1 of 4 (86 coins, mostly 2024-2026)"
+  },
+  "vaultB2": {
+    "kind": "sealed",
+    "version": "vaultB2",
+    "universe": "experiments/universes/vault_b2.txt",
+    "split": "all",
+    "max_uses": 1,
+    "alpha": 0.05,
+    "guard_symbols": true,
+    "description": "never-used futures coins, batch 2 of 4 (86 coins, mostly 2024-2026)"
+  },
+  "vaultB3": {
+    "kind": "sealed",
+    "version": "vaultB3",
+    "universe": "experiments/universes/vault_b3.txt",
+    "split": "all",
+    "max_uses": 1,
+    "alpha": 0.05,
+    "guard_symbols": true,
+    "description": "never-used futures coins, batch 3 of 4 (86 coins, mostly 2024-2026)"
+  },
+  "vaultB4": {
+    "kind": "sealed",
+    "version": "vaultB4",
+    "universe": "experiments/universes/vault_b4.txt",
+    "split": "all",
+    "max_uses": 1,
+    "alpha": 0.05,
+    "guard_symbols": true,
+    "description": "never-used futures coins, batch 4 of 4 (86 coins, mostly 2024-2026)"
+  }
+}

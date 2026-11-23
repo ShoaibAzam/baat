@@ -1,0 +1,2 @@
+{"event": "opened", "test_set": "v4", "use": 1, "hypothesis": "experiments/hypotheses/H2.md", "candidate": "EMA 150 portfolio + 15% account volatility target", "time": "2026-11-23T00:00:00Z", "alpha": 0.05, "note": "recorded retroactively when the ledger was created"}
+{"event": "result", "test_set": "v4", "use": 1, "hypothesis": "experiments/hypotheses/H2.md", "time": "2026-11-23T00:00:00Z", "passed": false, "stats": {"sharpe": 0.38, "cagr": 0.053, "max_dd": -0.296, "positive_years": 3, "years": 7}, "note": "failed criteria 1 (Sharpe > 0.7) and 4 (4 of 7 years positive)"}

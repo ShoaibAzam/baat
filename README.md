@@ -815,6 +815,34 @@ python scripts/compare_portfolios.py experiments/h2_candidates.py --version v3 -
   rates while a position is open (flat rate outside the data's range);
   `compare_portfolios.py` uses it by default, `portfolio.py --real-funding`.
 
+### Positioning, flow and calendar features (`trend_flow`)
+
+Features from data beyond the coin's candles (`baat.signals.market_data`),
+usable in any strategy:
+
+| Feature | From | Meaning |
+|---|---|---|
+| `funding_rate(days)` | derivs funding | average funding over `days`, per year (high = crowded longs) |
+| `open_interest_change(days)` | derivs metrics | change of open interest (USD) over `days` |
+| `long_short_ratio(kind)` | derivs metrics | Binance account / top-trader long-short ratios |
+| `taker_buy_share(hours)` | derivs flow klines | share of volume bought by market orders (0.5 = balanced) |
+| `days_to_expiry(kind)` | calendar | days to the next weekly / monthly / quarterly options expiry |
+| `cme_gap(min_pct)` | CME daily candles | distance to the latest unfilled CME weekend gap (BTC) |
+
+Each value is used only once it was published (funding at its payment time,
+open interest at its snapshot, flow at its candle's close). Coins without
+data (delisted, early years; open interest starts around 2021-12) get NaN;
+write filters as vetoes (`~(funding_rate() > 0.5)`) so missing data means
+"no veto". `trend_flow(system, max_funding, max_oi_rise, min_taker,
+exit_funding, avoid_expiry_days)` adds these vetoes to a finalist trend
+system; `regime_component("bull_flow", ...)` gates it by the BTC regime.
+
+Portfolios can also pick their coins by a rule instead of a list:
+`run_portfolio(..., universe=dict(top=15))` trades only the 15 coins with the
+highest average dollar volume over the previous 30 days, re-chosen monthly
+(candidates file: `universe=dict(top=15)`). The H3 exploration set is
+`experiments/h3_candidates.py`.
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on
@@ -826,15 +854,59 @@ Experiments on a split that isn't the first (validation, holdout) use the
 earlier data to warm indicators up, so the evaluation starts on the split's
 first candle. Trials are counted per data version (v1 and v2 separately).
 
+### Validation without waiting months
+
+Paper trading answers "does execution match the backtest?", which takes
+weeks. Whether there is an edge at all is decided on data, in tiers:
+
+| Tier | Data | Use |
+|---|---|---|
+| Explore | research coins (v3, `research_v3.txt`), all years | unlimited; every portfolio run is logged in `experiments/portfolio_trials.jsonl` |
+| Gate | same | `scripts/gate.py`: must pass before any test |
+| Reusable test | v4 (`fresh_v4.txt`, 106 coins) | one test per hypothesis, at most 5 uses; the k-th use needs a probabilistic Sharpe of at least 1 - 0.05/k (H2 was use 1, so next is 0.975) |
+| Confirmation | sealed vaults: `vaultA` (spot 2017-08 to 2019-12, 37 coins, incl. the 2018 bear market) and `vaultB1`-`vaultB4` (344 never-used futures coins in four random batches of 86, mostly 2024-2026) | each opened once, only for something that passed v4 |
+| Execution | paper trading on another machine | weeks, small size |
+
+**The gate** (`scripts/gate.py`) runs every candidate of a candidates file on
+the design coins and checks the chosen one: probability of backtest
+overfitting (PBO <= 0.30), combinatorial purged cross-validation of "pick the
+best" (median out-of-sample Sharpe >= 0.5, positive in 75% of 28 splits),
+deflated Sharpe >= 0.95 counting all logged portfolio trials, a permutation
+test (beats 95% of runs on shuffled candles: same candle shapes in random
+order, nothing to find), neighbours (similar settings keep 70% of the Sharpe)
+and breadth (55% of coins, 60% of years profitable).
+
+**The test** (`scripts/test_hypothesis.py`) refuses a hypothesis file that
+isn't committed or lacks a ```` ```criteria ```` block
+(`experiments/hypotheses/TEMPLATE.md`), records the use in
+`experiments/test_ledger.jsonl` before running (a crash still counts), runs
+the candidate with the standard settings and prints the result table for the
+hypothesis file. Test sets are defined in `experiments/test_sets.json`.
+
+**The guard**: candles of v4 and the vaults (and the derivatives data of their
+coins) refuse to load unless `BAAT_TEST_OPEN` names that test set, which only
+`test_hypothesis.py` sets. It prevents accidental peeking (charts, studies,
+"just a quick look"), not determined access. Importing the vaults shows only
+counts and dates (`import_hf_klines.py --sealed`).
+
+Discipline that the tools can't enforce: after a v4 test, use only its
+pre-registered summary to design the next idea, not its per-coin or per-year
+tables; and write down why a new hypothesis exists.
+
+```bash
+python scripts/gate.py experiments/h3_candidates.py --daily <saved -daily.csv> --pick "<name>" --version v3 --symbols-file experiments/universes/research_v3.txt --jobs 8
+python scripts/test_hypothesis.py --hypothesis experiments/hypotheses/H3.md --test-set v4 --candidates experiments/h3_candidates.py --pick "<name>" --jobs 8
+```
+
 ### Validation checklist for every candidate strategy
 
 - [ ] Uses only causal inputs (look-ahead tests pass)
-- [ ] Beats most random-entry runs (random ≥ under 5%), not just buy-and-hold
-- [ ] Positive after costs (fees, slippage, funding)
-- [ ] Deflated Sharpe above 0.95, with every trial logged
-- [ ] Holds up across walk-forward folds
-- [ ] Holds up with nearby parameter values
-- [ ] Run once on `holdout`; if it fails, go back and don't tune on the holdout
+- [ ] Positive after costs (fees, slippage, real funding)
+- [ ] Passes `scripts/gate.py` (PBO, CPCV, deflated Sharpe, permutation, neighbours, breadth)
+- [ ] Hypothesis file with ```` ```criteria ```` committed before the test
+- [ ] Passes one test on v4 (`scripts/test_hypothesis.py`)
+- [ ] Confirmed once on a vault of the other kind (other years vs other coins)
+- [ ] Short paper-trading run matches the backtest's fills and costs
 
 ## What we've learned so far
 
@@ -888,8 +960,9 @@ in `experiments/hypotheses/`.
 years of the research coins (Sharpe 1.34), failed on 105 fresh coins chosen
 by rule (Sharpe 0.38, +5.3%/yr, worst drawdown -30% vs -93% for holding).**
 The edge found on large, well-known coins mostly doesn't carry over to the
-broad set of altcoins; the crash protection does. All historical tests are
-now used; the next test of anything is forward (paper trading).
+broad set of altcoins; the crash protection does. That used v4 once; it
+stays usable as a ledger-counted test set with a rising bar, and sealed
+vaults remain for confirmation (see "Validation without waiting months").
 
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
@@ -900,19 +973,26 @@ under 0.1%/yr.
 
 ## Testing from here on
 
-All historical splits of the 33 research coins are now used. New ideas (H2)
-are designed on those 33 coins using all years, then tested **once** on the
-fresh coin universe in `experiments/universes/fresh_v4.txt` (106 coins never
-looked at, chosen by rule), and forward in paper trading.
+Design on the 33 research coins (all years), pass `scripts/gate.py`, commit a
+hypothesis file, test once on v4 with `scripts/test_hypothesis.py`, confirm
+once on a sealed vault, then a short paper-trading run for execution. See
+"Validation without waiting months" above.
+
+Vault data (imported once; the import shows only counts and dates):
+
+```bash
+python scripts/import_hf_klines.py --symbols-file experiments/universes/vault_a.txt --market spot --timeframe 15m --end 2020-01-01 --version vaultA --split vault=: --no-funding --sealed vaultA
+python scripts/import_hf_klines.py --symbols-file experiments/universes/vault_b1.txt --timeframe 15m --version vaultB1 --split vault=: --sealed vaultB1
+```
 
 `python scripts/check_data_sources.py` checks which extra data sources answer
 from your machine; blocked ones are not used.
 
 ## Next steps
 
-1. A live-signal paper-trading runner (an exchange you can legitimately use):
-   paper-trade H1b as the baseline and one successor written down in advance
-   (candidate: EMA trend long and short, plus interest on idle cash).
-2. Still open: entry studies per pattern family; a 5m entry check; labelling
-   pattern detections to measure detection accuracy.
-3. Only after months of forward results matching expectations: small real money.
+1. H3 exploration (`experiments/h3_candidates.py`): positioning vetoes and
+   liquidity-ranked coins on the research coins; gate the best; test on v4.
+2. A paper-trading runner (another machine, an exchange you can legitimately
+   use) for the execution check of whatever passes v4 and a vault.
+3. Still open: entry studies per pattern family; a 5m entry check; labelling
+   pattern detections; Hyperliquid liquidation data as a feature.
