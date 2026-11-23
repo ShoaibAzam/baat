@@ -20,6 +20,17 @@ Tags used below:
 
 ---
 
+## 2026-11-24: H6 written: test on vault A despite the gate fail (owner's decision)
+
+`experiments/hypotheses/H6.md`: "EMA 150, top 5 by volume", one test on
+vault A (2017-2019 spot, bar 0.95, about 1.8 years after warm-up). The gate
+failed only on the deflated Sharpe (0.93); the owner chose to test anyway
+because fresh data answers the "could be luck" question and vault A can test
+little else. Criteria: Sharpe 0.7, +5%/yr, worst drawdown no worse than
+-30%, Calmar above holding, half the years profitable.
+
+---
+
 ## 2026-11-24: H6 gate: narrow fail on the deflated Sharpe
 
 "EMA 150, top 5 by volume" (research coins): CPCV median out-of-sample
