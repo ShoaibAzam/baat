@@ -23,7 +23,7 @@ import pandas as pd
 from baat.backtest import PROFILES
 from baat.cli import setup_console
 from baat.experiments.candidates import load_candidates, read_symbols_file, run_candidate
-from baat.experiments.portfolio import log_portfolio_trial
+from baat.experiments.portfolio import drawdown_risk, goal_size, log_portfolio_trial
 
 
 def pct(x):
@@ -65,7 +65,7 @@ def main() -> None:
     print(f"{len(cands)} candidates on {len(symbols)} coins, {args.tf}, split {args.split}, "
           f"{'flat' if args.flat_funding else 'real (where available)'} funding, {args.rebalance} rebalancing\n")
 
-    rows, yearly, regimes, dailies = [], {}, {}, {}
+    rows, yearly, regimes, dailies, goals = [], {}, {}, {}, []
     for c in cands:
         print(f"- {c['name']} ...", flush=True)
         res = run_candidate(c, symbols, args.version, split=args.split, jobs=args.jobs, costs=costs,
@@ -79,6 +79,11 @@ def main() -> None:
         rows.append({"candidate": c["name"], "per year": s["cagr"], "volatility": s["vol"], "Sharpe": s["sharpe"],
                      "worst drawdown": s["max_dd"], "Calmar": s["calmar"], "months +": s["positive_months"],
                      "coins": len(res.coins), "real-funding coins": res.stats["costs"]["real_funding_coins"]})
+        dr, g = drawdown_risk(res.portfolio), goal_size(res.portfolio)
+        goals.append({"candidate": c["name"], "per year": s["cagr"], "worst loss (history)": s["max_dd"],
+                      "typical worst loss (10y)": dr["typical"], "bad-luck worst loss (1 in 10)": dr["bad"],
+                      "size for goal 1": g["scale"], "per year at that size": g["cagr"],
+                      "goal 1 (+20%/yr)": "yes" if g["cagr"] >= 0.20 else "no", "capped": g["capped"]})
         yearly[c["name"]] = res.yearly["strategy"]
         if len(res.regime):
             regimes[c["name"]] = res.regime.set_index("market")["strategy Sharpe"]
@@ -93,6 +98,18 @@ def main() -> None:
     for col in ("Sharpe", "Calmar"):
         f[col] = f[col].map(lambda v: "-" if v != v else f"{v:.2f}")
     print(f.to_string(index=False))
+
+    gt = pd.DataFrame(goals)
+    print("\nIn goal terms (GOALS.md): worst losses expected over 10 years of trading like this (history "
+          "resampled in 30-day blocks), and the size at which the bad-luck worst loss is -25%:")
+    gf = gt.drop(columns=["capped"]).copy()
+    for col in ("per year", "worst loss (history)", "typical worst loss (10y)", "bad-luck worst loss (1 in 10)",
+                "per year at that size"):
+        gf[col] = gf[col].map(pct)
+    gf["size for goal 1"] = [("-" if v != v else f"{v:.2f}x") + (" (cap)" if cap else "")
+                             for v, cap in zip(gt["size for goal 1"], gt["capped"])]
+    print(gf.to_string(index=False))
+    print("  'size' scales every position (1.00x = as tested). Real crashes can be worse than any in the history.")
 
     y = pd.DataFrame(yearly)
     y["equal-weight hold"] = hold

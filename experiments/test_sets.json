@@ -1,5 +1,5 @@
 {
-  "_about": "Test sets for scripts/test_hypothesis.py. 'reusable': may be used up to max_uses times; the k-th use must reach a probabilistic Sharpe of at least 1 - alpha/k. 'sealed': used once. Candles of a guarded version only load while BAAT_TEST_OPEN names its test set (test_hypothesis.py sets it). guard_symbols: the coins' derivatives data is guarded too.",
+  "_about": "Test sets for scripts/test_hypothesis.py. 'reusable': may be used up to max_uses times; the k-th use must reach a probabilistic Sharpe of at least 1 - alpha/k. 'sealed': used once. Candles of a guarded version only load while BAAT_TEST_OPEN names its test set (test_hypothesis.py sets it). guard_symbols: the coins' derivatives data is guarded too. extra_versions: other reference sets of the same test (e.g. spot candles for carry), guarded the same way.",
   "v4": {
     "kind": "reusable",
     "version": "v4",
@@ -8,7 +8,10 @@
     "max_uses": 5,
     "alpha": 0.05,
     "guard_symbols": true,
-    "description": "106 coins listed by 2021, never used for design; H2 was its first use"
+    "description": "106 coins listed by 2021, never used for design; H2 was its first use",
+    "extra_versions": [
+      "v4spot"
+    ]
   },
   "vaultA": {
     "kind": "sealed",
@@ -28,7 +31,10 @@
     "max_uses": 1,
     "alpha": 0.05,
     "guard_symbols": true,
-    "description": "never-used futures coins, batch 1 of 4 (86 coins, mostly 2024-2026)"
+    "description": "never-used futures coins, batch 1 of 4 (86 coins, mostly 2024-2026)",
+    "extra_versions": [
+      "vaultB1spot"
+    ]
   },
   "vaultB2": {
     "kind": "sealed",
@@ -38,7 +44,10 @@
     "max_uses": 1,
     "alpha": 0.05,
     "guard_symbols": true,
-    "description": "never-used futures coins, batch 2 of 4 (86 coins, mostly 2024-2026)"
+    "description": "never-used futures coins, batch 2 of 4 (86 coins, mostly 2024-2026)",
+    "extra_versions": [
+      "vaultB2spot"
+    ]
   },
   "vaultB3": {
     "kind": "sealed",
@@ -48,7 +57,10 @@
     "max_uses": 1,
     "alpha": 0.05,
     "guard_symbols": true,
-    "description": "never-used futures coins, batch 3 of 4 (86 coins, mostly 2024-2026)"
+    "description": "never-used futures coins, batch 3 of 4 (86 coins, mostly 2024-2026)",
+    "extra_versions": [
+      "vaultB3spot"
+    ]
   },
   "vaultB4": {
     "kind": "sealed",
@@ -58,6 +70,9 @@
     "max_uses": 1,
     "alpha": 0.05,
     "guard_symbols": true,
-    "description": "never-used futures coins, batch 4 of 4 (86 coins, mostly 2024-2026)"
+    "description": "never-used futures coins, batch 4 of 4 (86 coins, mostly 2024-2026)",
+    "extra_versions": [
+      "vaultB4spot"
+    ]
   }
 }

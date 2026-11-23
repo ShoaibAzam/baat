@@ -19,6 +19,31 @@ Tags used below:
 
 ---
 
+## 2026-11-23: New kinds of return: cross-sectional momentum (H4) and funding carry (H5)
+
+- `baat.experiments.xsmom.run_xsmom`: long the strongest / short the weakest
+  coins by N-day return, weekly or monthly, quantiles, long-only option,
+  liquidity filter, account volatility target, real funding (longs pay,
+  shorts receive), turnover costs. Null for its permutation test: random
+  rankings (shuffling each coin's returns keeps its average drift, which
+  momentum would still pick up; found while testing).
+- `baat.experiments.carry.run_carry`: spot long + perpetual short while recent
+  funding (per year) is above an entry level, held while above an exit level,
+  at most N coins; capital covers spot plus perp margin at a given leverage.
+  Funding from data/derivs or the reference set's funding files; reports
+  squeeze days (perp rose more than the margin absorbs intraday) and
+  negative-funding days. Not permutation-tested (return is the funding).
+- Candidates can use `engine="xsmom"` / `engine="carry"`; gate and test
+  scripts handle both. Test sets get `extra_versions` (v4spot, vaultB*spot)
+  guarded with them.
+- `portfolio.drawdown_risk` (worst loss over 10 years, typical and 1-in-10,
+  block bootstrap) and `goal_size` (size for a -25% bad-luck worst loss);
+  `compare_portfolios.py` prints an "In goal terms" table.
+- `experiments/h4_xsmom.py` (10 candidates), `experiments/h5_carry.py` (8).
+- Tests: `test_new_engines.py` (409 passing).
+
+---
+
 ## 2026-11-23: Goals written down
 
 `GOALS.md`: goal 1 (core funds) +20%/yr with a worst loss no worse than

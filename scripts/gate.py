@@ -12,7 +12,9 @@ daily returns), then checks the chosen one:
   2. CPCV                   "pick the best in training" scored on held-out blocks, over all
                             28 splits: median Sharpe at least 0.5, positive in 75% of splits
   3. Deflated Sharpe        at least 0.95, counting every portfolio trial logged on these coins
-  4. Permutation test       beats at least 95% of runs on shuffled price paths (p <= 0.05)
+  4. Permutation test       beats at least 95% of runs with nothing to find (p <= 0.05): shuffled
+                            candles for per-coin strategies, random rankings for cross-sectional
+                            momentum; not applicable to carry
   5. Neighbours             similar candidates (NEIGHBOURS in the file) keep at least 70% of
                             its Sharpe: a plateau, not a lone peak (skipped if none given)
   6. Breadth                at least 55% of coins and 60% of calendar years profitable
@@ -151,9 +153,15 @@ def main() -> None:
           f"{ds['sr_benchmark'] * math.sqrt(DAYS):.2f}")
 
     # 4. Permutation test
-    if args.permutations > 0:
+    perm_ok = args.permutations > 0
+    if perm_ok and cand.get("engine") == "carry":
+        perm_ok = False
+        check("Permutation test", float("nan"), None,
+              "not applicable to carry (its return is the funding itself, not a prediction from prices)")
+    if perm_ok:
         real, perm = sharpes[pick], []
-        print(f"Permutation test: {args.permutations} runs on shuffled candles ...", flush=True)
+        what = "random rankings" if cand.get("engine") == "xsmom" else "shuffled candles"
+        print(f"Permutation test: {args.permutations} runs with {what} ...", flush=True)
         t0 = time.time()
         for i in range(args.permutations):
             r = run_candidate(cand, symbols, args.version, split=args.split, jobs=args.jobs, permute_seed=i + 1)
@@ -165,10 +173,10 @@ def main() -> None:
         pval = (1 + np.sum(perm >= real)) / (len(perm) + 1)
         report["permutation"] = {"runs": len(perm), "p": float(pval), "shuffled_sharpes": perm.tolist()}
         check("Permutation test", float(pval), pval <= THRESHOLDS["perm_p"], f"p <= {THRESHOLDS['perm_p']}",
-              f"shuffled paths: median Sharpe {np.nanmedian(perm):.2f}, best {np.nanmax(perm):.2f}; real {real:.2f}"
+              f"{what}: median Sharpe {np.nanmedian(perm):.2f}, best {np.nanmax(perm):.2f}; real {real:.2f}"
               + (f" (with {len(perm)} runs the smallest possible p is {1 / (len(perm) + 1):.3f})"
                  if 1 / (len(perm) + 1) > THRESHOLDS["perm_p"] else ""))
-    else:
+    elif args.permutations <= 0:
         check("Permutation test", float("nan"), None, "skipped (--permutations 0)")
 
     # 5. Neighbours

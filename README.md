@@ -845,6 +845,30 @@ highest average dollar volume over the previous 30 days, re-chosen monthly
 (candidates file: `universe=dict(top=15)`). The H3 exploration set is
 `experiments/h3_candidates.py`.
 
+### Other kinds of return: cross-sectional momentum and funding carry
+
+Two engines that aren't per-coin strategies, run through the same candidates
+files, `compare_portfolios.py`, `gate.py` and `test_hypothesis.py`
+(`engine="xsmom"` / `engine="carry"` in a candidate):
+
+- **Cross-sectional momentum** (`baat.experiments.xsmom`, `experiments/h4_xsmom.py`):
+  each week rank the coins by their return over the last N days, long the top
+  fifth and short the bottom fifth (or long only), optional account volatility
+  target and liquidity filter. Costs on turnover, funding paid by longs and
+  received by shorts. Its permutation test ranks coins at random instead.
+- **Funding carry** (`baat.experiments.carry`, `experiments/h5_carry.py`): hold a
+  coin on spot and short the same amount of its perpetual while its recent
+  funding is above a threshold; collect the funding. Spot candles come from
+  reference `<version>spot` (import from 2020 on, so the vault period stays
+  closed). Reports days a 2x-margined short would have been squeezed and days
+  funding was negative while held; the permutation test doesn't apply.
+
+`compare_portfolios.py` now also prints an **"In goal terms"** table: worst
+losses expected over 10 years of trading like this (typical, and bad luck
+1 in 10, from the history resampled in 30-day blocks), and the position size
+at which the bad-luck worst loss is -25% with the yearly return at that size
+(GOALS.md's goal 1).
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on

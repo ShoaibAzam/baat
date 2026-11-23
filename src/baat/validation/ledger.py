@@ -88,7 +88,7 @@ def _manifest_sealed(version: str) -> str | None:
 def test_set_of_version(version: str, sets: dict | None = None) -> str | None:
     sets = load_test_sets() if sets is None else sets
     for name, ts in sets.items():
-        if ts.get("version") == version:
+        if ts.get("version") == version or version in ts.get("extra_versions", []):
             return name
     return _manifest_sealed(version)
 

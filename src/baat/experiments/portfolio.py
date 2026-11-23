@@ -218,6 +218,82 @@ def liquidity_mask(dollar_volume: pd.DataFrame, active: pd.DataFrame, top: int, 
     return mask.ffill().fillna(0.0).astype(bool)
 
 
+def yearly_table(port: pd.Series, hold: pd.Series, btc: pd.Series, active: pd.DataFrame) -> pd.DataFrame:
+    """Calendar-year returns of the strategy and its benchmarks, and coins trading per year."""
+    y = pd.DataFrame({
+        "strategy": (1 + port).groupby(port.index.year).prod() - 1,
+        "equal-weight hold": (1 + hold).groupby(hold.index.year).prod() - 1,
+        "BTC hold": ((1 + btc).groupby(btc.index.year).prod() - 1) if len(btc) else np.nan,
+        "coins": active.groupby(active.index.year).max().sum(axis=1),
+    })
+    y.index.name = "year"
+    return y
+
+
+def regime_table(port: pd.Series, hold: pd.Series, version: str | None) -> pd.DataFrame:
+    """Returns while BTC was above / below its 200-day average (as known the day before)."""
+    try:
+        from ..data.load import btc_daily_close
+        b = btc_daily_close(version)
+    except (FileNotFoundError, KeyError, ValueError):
+        return pd.DataFrame()
+    bull = (b > b.rolling(200).mean()).where(b.rolling(200).count() == 200).shift(1)
+    state = bull.reindex(port.index)
+    rows = []
+    for name, flag in (("bull (BTC above its 200-day average)", True), ("bear (below)", False)):
+        m = state == flag
+        sub_p, sub_h = port[m], hold.reindex(port.index)[m]
+        if m.sum() > 1:
+            rows.append({"market": name, "days": int(m.sum()),
+                         "strategy, per year": (1 + sub_p).prod() ** (DAYS / m.sum()) - 1,
+                         "strategy Sharpe": sub_p.mean() / sub_p.std() * np.sqrt(DAYS) if sub_p.std() > 0 else np.nan,
+                         "hold, per year": (1 + sub_h.fillna(0)).prod() ** (DAYS / m.sum()) - 1})
+    return pd.DataFrame(rows)
+
+
+def drawdown_risk(daily: pd.Series, years: float = 10, sims: int = 1000, block: int = 30, seed: int = 0) -> dict:
+    """Worst loss to expect over ``years`` of trading like this: the strategy's own daily returns
+    resampled in blocks of ``block`` days (keeps calm and wild stretches together), ``sims`` times.
+
+    Returns the typical (median) worst drawdown and a bad-luck one (the worst 1 in 10).
+    """
+    r = daily.dropna().to_numpy(float)
+    if len(r) < block * 3:
+        return {"typical": np.nan, "bad": np.nan}
+    rng = np.random.default_rng(seed)
+    n = int(years * DAYS)
+    nb = -(-n // block)
+    starts = rng.integers(0, len(r) - block + 1, size=(sims, nb))
+    idx = (starts[:, :, None] + np.arange(block)[None, None, :]).reshape(sims, -1)[:, :n]
+    eq = np.cumprod(1 + r[idx], axis=1)
+    dd = (eq / np.maximum.accumulate(eq, axis=1) - 1).min(axis=1)
+    return {"typical": float(np.median(dd)), "bad": float(np.percentile(dd, 10))}
+
+
+def goal_size(daily: pd.Series, bad_loss: float = -0.25, max_scale: float = 3.0, years: float = 10) -> dict:
+    """Size the strategy so its bad-luck worst loss over ``years`` (``drawdown_risk``) is ``bad_loss``.
+
+    Returns the scale (1 = as tested; capped at ``max_scale``), the yearly return the history gives
+    at that size, and the typical / bad-luck worst losses there. For GOALS.md's goal 1
+    (+20%/yr with a worst loss no worse than -25%).
+    """
+    d = daily.dropna()
+    if len(d) < 90 or d.std() == 0:
+        return {"scale": np.nan, "cagr": np.nan, "typical": np.nan, "bad": np.nan, "capped": False}
+    lo, hi = 0.0, max_scale
+    if drawdown_risk(d * hi, years, sims=400)["bad"] >= bad_loss:
+        k, capped = hi, True
+    else:
+        for _ in range(14):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if drawdown_risk(d * mid, years, sims=400)["bad"] >= bad_loss else (lo, mid)
+        k, capped = lo, False
+    risk = drawdown_risk(d * k, years)
+    eq = float((1 + d * k).prod())
+    cagr = eq ** (DAYS / len(d)) - 1 if eq > 0 else -1.0
+    return {"scale": k, "cagr": cagr, "typical": risk["typical"], "bad": risk["bad"], "capped": capped}
+
+
 def _stats(daily: pd.Series) -> dict:
     daily = daily.dropna()
     if len(daily) < 2:
@@ -330,32 +406,8 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
         "taker_fee": cm.taker_fee, "slippage": cm.slippage, "funding_rate": cm.funding_rate,
     }
 
-    yearly = pd.DataFrame({
-        "strategy": (1 + port).groupby(port.index.year).prod() - 1,
-        "equal-weight hold": (1 + hold).groupby(hold.index.year).prod() - 1,
-        "BTC hold": ((1 + btc).groupby(btc.index.year).prod() - 1) if len(btc) else np.nan,
-        "coins": daily.notna().groupby(daily.index.year).max().sum(axis=1),
-    })
-    yearly.index.name = "year"
-
-    regime = pd.DataFrame()
-    try:
-        from ..data.load import btc_daily_close
-        b = btc_daily_close(version)
-        bull = (b > b.rolling(200).mean()).where(b.rolling(200).count() == 200).shift(1)
-        state = bull.reindex(port.index)
-        rows = []
-        for name, flag in (("bull (BTC above its 200-day average)", True), ("bear (below)", False)):
-            m = state == flag
-            sub_p, sub_h = port[m], hold[m]
-            if m.sum() > 1:
-                rows.append({"market": name, "days": int(m.sum()),
-                             "strategy, per year": (1 + sub_p).prod() ** (DAYS / m.sum()) - 1,
-                             "strategy Sharpe": sub_p.mean() / sub_p.std() * np.sqrt(DAYS) if sub_p.std() > 0 else np.nan,
-                             "hold, per year": (1 + sub_h).prod() ** (DAYS / m.sum()) - 1})
-        regime = pd.DataFrame(rows)
-    except (FileNotFoundError, KeyError, ValueError):
-        pass
+    yearly = yearly_table(port, hold, btc, daily.notna())
+    regime = regime_table(port, hold, version)
 
     corr = daily.corr(min_periods=60).to_numpy()
     iu = np.triu_indices_from(corr, k=1)
