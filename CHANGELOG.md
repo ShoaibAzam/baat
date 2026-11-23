@@ -23,6 +23,18 @@ Tags used below:
 
 ---
 
+## 2026-11-23: Portfolio backtest (many coins, one account)
+
+### Added
+- `baat.experiments.portfolio` / `scripts/portfolio.py`: one strategy on many
+  coins from one account (equal share per active coin, rebalanced daily;
+  coins join after listing and warm-up, leave at delisting with losses
+  counted). Account statistics, calendar years, bull vs bear market, average
+  correlation between coins, risk-level scaling, and equal-weight buy-and-hold
+  and BTC on the same days; `--jobs` for parallel coins.
+
+---
+
 ## 2026-11-23: Major daily S/R levels, range trading, S/R-aware trend entries
 
 ### Added

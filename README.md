@@ -746,6 +746,22 @@ python scripts/run_experiment.py experiments/sr_aware_trend.py --version v3 --sp
 `sr_aware_trend.py` compares EMA 100 with and without "room to the next major
 daily resistance" (1, 2 or 3 daily ATRs).
 
+### Many coins at once, from one account (portfolio)
+
+```bash
+python scripts/portfolio.py --strategy trend_finalist --param system=ema150 --version v3 --jobs 8 --symbols "BTCUSDT,ETHUSDT,..."
+```
+
+Trades the strategy on every coin from one account: each coin gets an equal
+share of the capital among the coins trading that day (rebalanced daily) and
+runs the strategy with its usual sizing. Coins join after listing plus the
+warm-up (`--warmup-days`, 210 as in the finalists) and leave when delisted,
+losses included. Prints the account's yearly return, volatility, Sharpe,
+worst drawdown, months positive, each calendar year, bull vs bear market,
+the coins' average correlation, what an amount would have done at other risk
+levels, and the same for an equal-weight buy-and-hold and BTC. Runs on
+`train` unless `--split` says otherwise.
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on
