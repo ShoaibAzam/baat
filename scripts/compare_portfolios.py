@@ -74,7 +74,8 @@ def main() -> None:
         dailies[c["name"]] = res.portfolio
         if not (args.start or args.end):
             log_portfolio_trial(c["name"], symbols, args.version, args.split, res.portfolio,
-                                {"file": str(args.file), "tf": args.tf, "rebalance": args.rebalance})
+                                {"file": str(args.file), "tf": args.tf, "rebalance": args.rebalance},
+                                engine=c.get("engine", "portfolio"))
         s = res.stats["strategy"]
         rows.append({"candidate": c["name"], "per year": s["cagr"], "volatility": s["vol"], "Sharpe": s["sharpe"],
                      "worst drawdown": s["max_dd"], "Calmar": s["calmar"], "months +": s["positive_months"],

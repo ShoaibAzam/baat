@@ -451,8 +451,20 @@ def universe_key(symbols) -> str:
     return hashlib.sha1(",".join(sorted(s.upper() for s in symbols)).encode()).hexdigest()[:12]
 
 
+def trial_engine(rec: dict) -> str:
+    """The kind of strategy a logged trial was (records before 2026-11-24 don't say: inferred from the name)."""
+    if rec.get("engine"):
+        return rec["engine"]
+    name = str(rec.get("name", ""))
+    if name.startswith("Carry"):
+        return "carry"
+    if name.startswith("XS mom"):
+        return "xsmom"
+    return "portfolio"
+
+
 def log_portfolio_trial(name: str, symbols, version: str | None, split: str, daily: pd.Series,
-                        settings: dict | None = None, path=None) -> dict:
+                        settings: dict | None = None, path=None, engine: str = "portfolio") -> dict:
     import json
     import os
     from datetime import datetime, timezone
@@ -465,7 +477,7 @@ def log_portfolio_trial(name: str, symbols, version: str | None, split: str, dai
     rec = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "name": name,
            "version": version or default_version(), "split": split, "universe": universe_key(symbols),
            "coins": len(list(symbols)), "sr_daily": sr, "sharpe": sr * np.sqrt(DAYS) if sr == sr else sr,
-           "days": len(d), "settings": settings or {}, "commit": _git_commit()}
+           "days": len(d), "engine": engine, "settings": settings or {}, "commit": _git_commit()}
     p = __import__("pathlib").Path(path or os.environ.get("BAAT_PORTFOLIO_LOG", PORTFOLIO_LOG))
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "a", encoding="utf-8") as f:
@@ -473,8 +485,16 @@ def log_portfolio_trial(name: str, symbols, version: str | None, split: str, dai
     return rec
 
 
-def portfolio_trials(symbols, version: str | None, split: str, path=None) -> tuple[int, list[float]]:
-    """(number of trials logged on this design set, their per-day Sharpe ratios where known)."""
+def portfolio_trials(symbols, version: str | None, split: str, path=None,
+                     engine: str | None = None) -> tuple[int, list[float]]:
+    """(number of trials logged on this design set, their per-day Sharpe ratios where known).
+
+    The count covers every trial. With ``engine``, the Sharpe ratios are only those of trials of
+    that kind ("portfolio", "xsmom", "carry"): the deflated Sharpe's luck benchmark depends on how
+    spread out the trials' Sharpes are, and mixing a smooth carry strategy (Sharpe 6-7) with trend
+    systems (about 1) would set a benchmark no trend system could pass (fixed 2026-11-24, before
+    H6's gate run).
+    """
     import json
     import os
 
@@ -492,6 +512,6 @@ def portfolio_trials(symbols, version: str | None, split: str, path=None) -> tup
         if r.get("universe") == key and r.get("version") == v and r.get("split") == split:
             n += int(r.get("count", 1))
             sr = r.get("sr_daily")
-            if sr is not None and sr == sr and "count" not in r:
+            if sr is not None and sr == sr and "count" not in r and (engine is None or trial_engine(r) == engine):
                 srs.append(float(sr))
     return n, srs

@@ -94,7 +94,7 @@ def main() -> None:
             res = run_candidate(c, symbols, args.version, split=args.split, jobs=args.jobs)
             results[c["name"]], cols[c["name"]] = res, res.portfolio
             log_portfolio_trial(c["name"], symbols, args.version, args.split, res.portfolio,
-                                {"file": str(args.file), "via": "gate"})
+                                {"file": str(args.file), "via": "gate"}, engine=c.get("engine", "portfolio"))
             print(f"  {c['name']}: Sharpe {res.stats['strategy']['sharpe']:.2f} ({time.time() - t0:.0f}s)")
         daily = pd.DataFrame(cols)
     sharpes = {n: ann_sharpe(daily[n]) for n in daily.columns}
@@ -142,14 +142,16 @@ def main() -> None:
           f"{len(cv)} splits, positive in {pos:.0%}; the pick alone: median {report['cpcv']['pick_median']:.2f}")
 
     # 3. Deflated Sharpe
-    n_logged, srs = portfolio_trials(symbols, args.version, args.split)
+    kind = cand.get("engine", "portfolio")
+    n_logged, srs = portfolio_trials(symbols, args.version, args.split, engine=kind)
+    same_kind = [c["name"] for c in cands if c.get("engine", "portfolio") == kind]
     n_trials = max(n_logged, daily.shape[1])
-    pool = srs if len(srs) >= 2 else [ann_sharpe(daily[c]) / math.sqrt(DAYS) for c in daily.columns]
+    pool = srs if len(srs) >= 2 else [ann_sharpe(daily[c]) / math.sqrt(DAYS) for c in same_kind]
     var = float(np.nanvar(pool, ddof=1)) if len(pool) >= 2 else 0.0
     ds = deflated_sharpe(daily[pick].dropna().to_numpy(), n_trials, var)
     report["dsr"] = {**ds, "n_trials": n_trials, "sr_variance": var}
     check("Deflated Sharpe", ds["dsr"], ds["dsr"] >= THRESHOLDS["dsr"], f">= {THRESHOLDS['dsr']}",
-          f"{n_trials} trials on these coins; luck alone would give a best yearly Sharpe of about "
+          f"{n_trials} trials on these coins (spread of Sharpes from {len(pool)} {kind} trials); luck alone would give a best yearly Sharpe of about "
           f"{ds['sr_benchmark'] * math.sqrt(DAYS):.2f}")
 
     # 4. Permutation test

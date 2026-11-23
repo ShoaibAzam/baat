@@ -20,6 +20,23 @@ Tags used below:
 
 ---
 
+## 2026-11-24: H6 exploration; deflated Sharpe compares like with like
+
+H6 (trend on leaders chosen by rule), research coins, all years. The
+pre-chosen "EMA 150, top 5 by volume": +18.5%/yr, Sharpe 0.91, worst drawdown
+-22.3%, profitable in 6 of 7 years incl. 2025 (+6.1%) and 2026 (+6.5%).
+Neighbours: top 3 1.24, top 10 1.11, EMA 100 / 200 0.85 / 0.84, 90-day
+volume 0.91. Goal terms: about +10%/yr at a -25% bad-luck worst loss.
+
+Fix (before H6's gate run): the gate's deflated Sharpe took the spread of
+Sharpe ratios from all logged trials, which now mix carry (Sharpe 6-7) with
+trend systems (about 1); that set a luck benchmark of 6.7 that no trend
+system could pass. The count still includes every trial; the spread now
+comes from trials of the same kind (`portfolio_trials(engine=)`, trials
+logged with their engine; older ones inferred from their names).
+
+---
+
 ## 2026-11-24: H5 (funding carry) failed its criteria on v4, but the edge carried over
 
 v4 use 3 (bar 0.983): 55 coins traded. +9.7%/yr, Sharpe 1.17, worst drawdown
