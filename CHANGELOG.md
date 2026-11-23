@@ -18,6 +18,23 @@ Tags used below:
 
 ---
 
+## 2026-11-23: H5 exploration: funding carry is a real but small, steady return
+
+8 candidates, research coins with spot data (25 of 33), all years, 2x perp margin.
+Rule-based versions: +6.5% to +8.2%/yr, worst drawdown -0.4% to -2.8%,
+volatility about 1%/yr; neighbouring settings agree (entry 5/10/20%, 3/5/10
+coins all +6.5-7.0%; 7-day signal +8.2%). Always hedged on all coins: +3.1%,
+-3.9%: choosing when to hold (positive recent funding) roughly doubles it.
+Most of it came in 2021 (+28%); since 2022 about -1% to +9% a year, 2025-26
+about zero: funding has compressed as the market matured. The very high
+Sharpe (6-7) reflects smooth daily returns, not safety: exchange failure,
+intraday squeezes of the short leg and execution aren't in daily data. The
+"size for goal 1" figures (3x) mean three times the leverage, which is
+exactly where those unmodelled risks grow; carry is a steady low-return
+component to combine, not a goal-1 system on its own.
+
+---
+
 ## 2026-11-23: H4 exploration: cross-sectional momentum fails on the research coins
 
 10 candidates, 33 research coins, all years, 20% account volatility target.

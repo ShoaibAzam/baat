@@ -1004,6 +1004,11 @@ strongest / short the weakest coins did not work: best Sharpe 0.47 (14-day),
 the 30-day base 0.08 with a -45% worst drawdown, and every long-short version
 lost in bear markets (momentum crashes when shorted losers rebound).
 
+**H5 exploration (funding carry, research coins):** +6.5-8.2%/yr with worst
+drawdowns of -0.4% to -2.8% across all settings (always-hedged baseline
++3.1%); mostly earned in 2021, close to zero in 2025-26. Real but small; a
+steady component, with exchange and squeeze risks the data can't show.
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,
