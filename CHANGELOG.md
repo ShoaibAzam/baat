@@ -33,6 +33,14 @@ intraday squeezes of the short leg and execution aren't in daily data. The
 exactly where those unmodelled risks grow; carry is a steady low-return
 component to combine, not a goal-1 system on its own.
 
+Squeeze days (a held perp rose more than 45% in a day, which would liquidate a
+2x-margined short without a margin top-up; the backtest assumes it held):
+4 for the default (10%/3%/5 coins) over 8,494 held coin-days, 7 for the 7-day
+signal, 58 for always-hedged; 0 without leverage (fully collateralised short,
++5.1%/yr). Negative-funding days while held: 5-6% for the rule-based versions,
+23% for always-hedged. A "7-day signal, no leverage" candidate was added
+afterwards for risk reasons (same strategy scaled by 3/4).
+
 ---
 
 ## 2026-11-23: H4 exploration: cross-sectional momentum fails on the research coins

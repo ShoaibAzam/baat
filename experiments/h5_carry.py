@@ -31,6 +31,11 @@ CANDIDATES = [
     dict(name="Carry: enter 10%, exit 3%, 10 coins", engine="carry", params=carry(slots=10)),
     dict(name="Carry: enter 10%, exit 3%, 5 coins, 7-day signal", engine="carry", params=carry(lookback_days=7)),
     dict(name="Carry: enter 10%, exit 3%, 5 coins, no leverage", engine="carry", params=carry(leverage=1.0)),
+    # Added after the first run, for risk reasons only: the same as the 7-day version with the
+    # perpetual fully collateralised (returns scaled by 3/4; Sharpe unchanged). At 2x margin the
+    # 7-day version had 7 days when a held perp rose more than 45% in a day (squeeze risk).
+    dict(name="Carry: enter 10%, exit 3%, 5 coins, 7-day signal, no leverage", engine="carry",
+         params=carry(lookback_days=7, leverage=1.0)),
 ]
 
 NEIGHBOURS = {
