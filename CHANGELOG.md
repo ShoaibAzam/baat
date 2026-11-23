@@ -57,7 +57,8 @@ blocks as additions to the simple rule instead.
 - `--jobs N`: coins run in parallel processes ("spawn", as on Windows); the
   results match a sequential run (tested).
 - `summarize_experiment.py` combines several experiments' results; `--regime`
-  totals trades by BTC regime per system over all coins.
+  totals trades by BTC regime per system over all coins; `--last N` combines
+  the newest N runs of an experiment (e.g. the same experiment on two coin sets).
 - H1 marked rejected (with the evidence); H1b drafted with its selection rule
   fixed before the finalists run.
 

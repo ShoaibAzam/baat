@@ -112,3 +112,16 @@ def test_summarize_regime_table(tmp_path):
                          capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "4, +0.25R, 1/2 coins +" in out.stdout and "2, +0.50R, 1/1 coins +" in out.stdout
+
+
+def test_summarize_last_n(tmp_path):
+    base = dict(combination="4h | a", max_dd=-0.1, trades=3, random_better=0.0, buy_hold=0.0, sharpe_ann=1.0)
+    pd.DataFrame([{**base, "label": "X | 4h | a", "symbol": "X", "return": 0.1}]).to_csv(
+        tmp_path / "exp-20260101-000000.csv", index=False)
+    pd.DataFrame([{**base, "label": "Y | 4h | a", "symbol": "Y", "return": 0.2}]).to_csv(
+        tmp_path / "exp-20260102-000000.csv", index=False)
+    run = lambda *a: subprocess.run([sys.executable, "scripts/summarize_experiment.py", "exp", "--dir", str(tmp_path),
+                                     *a], capture_output=True, text=True)
+    assert "Only one coin" in run().stderr                     # newest file alone has one coin
+    out = run("--last", "2")
+    assert out.returncode == 0 and "2/2" in out.stdout

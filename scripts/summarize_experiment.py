@@ -9,6 +9,7 @@ Examples:
     python scripts/summarize_experiment.py pattern_vs_channel
     python scripts/summarize_experiment.py finalists_4h finalists_15m
     python scripts/summarize_experiment.py finalists_4h finalists_15m --regime
+    python scripts/summarize_experiment.py finalists_4h --last 2      # the two newest runs together
     python scripts/summarize_experiment.py output/experiments/pattern_vs_channel-20261123-101500.csv --sort median_sharpe
 """
 
@@ -30,19 +31,27 @@ def main() -> None:
     p.add_argument("--sort", default="median_sharpe",
                    choices=["median_sharpe", "median_return", "symbols_profitable", "median_ret_dd", "worst_sharpe"])
     p.add_argument("--top", type=int, default=30)
+    p.add_argument("--last", type=int, default=1,
+                   help="for experiment names: combine the newest N results files (e.g. two runs on different coins)")
     p.add_argument("--regime", action="store_true",
                    help="also show trades by BTC regime (above/below its 200-day average), totalled over coins")
     args = p.parse_args()
 
     frames, paths = [], []
+    targets = []
     for target in args.targets:
         path = Path(target)
-        if not path.exists():
-            found = sorted(f for f in args.dir.glob(f"{target}-*.csv")
-                           if not f.stem.endswith(("-folds", "-by-coin")))
-            if not found:
-                raise SystemExit(f"No results CSV for {target!r} in {args.dir}")
-            path = found[-1]
+        if path.exists():
+            targets.append(path)
+            continue
+        if "<" in target or ">" in target:
+            raise SystemExit(f"{target!r} still contains a placeholder: use the real file name, or the experiment "
+                             f"name with --last N")
+        found = sorted(f for f in args.dir.glob(f"{target}-*.csv") if not f.stem.endswith(("-folds", "-by-coin")))
+        if not found:
+            raise SystemExit(f"No results CSV for {target!r} in {args.dir}")
+        targets += found[-args.last:]
+    for path in targets:
         part = pd.read_csv(path)
         if "combination" not in part:     # files saved before the combination column existed
             part["combination"] = part["label"].str.split(" | ", n=1, regex=False).str[-1]
