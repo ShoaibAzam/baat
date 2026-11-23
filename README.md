@@ -967,8 +967,11 @@ vaults remain for confirmation (see "Validation without waiting months").
 **H3 exploration (research coins, all years):** funding, open-interest,
 taker-flow and expiry vetoes didn't improve EMA 150 (Sharpe 1.08-1.25 vs
 1.24; funding vetoes only cut bull-market gains). Choosing the top 10/15/20
-coins by trailing volume each month gave 1.11/1.18/1.20: a hindsight-free
-coin rule costs little, so it goes to the gate.
+coins by trailing volume each month gave 1.11/1.18/1.20 and passed the
+gate's edge checks. **H3 (EMA 150 on the top 20 coins by volume) failed on
+v4:** Sharpe 0.01, -1.2%/yr, worst drawdown -27% vs -98% for holding. v4
+lacks the market leaders by construction, so the trend edge does not hold
+on second-tier altcoins.
 
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small

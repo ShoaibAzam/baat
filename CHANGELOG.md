@@ -11,10 +11,24 @@ Tags used below:
 
 ## Next up
 
-1. H3: 50-run permutation test, then one test on v4 (H3.md), then vault A
-2. H4 candidate: cross-sectional momentum (long strongest / short weakest)
+1. H4 candidate: cross-sectional momentum (long strongest / short weakest),
+   a different source of return that could profit from decaying altcoins
+2. Funding carry (H5); then combining edges that pass
 3. Paper-trading runner (another machine) for the execution check
 4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
+
+---
+
+## 2026-11-23: H3 failed on v4
+
+One run, v4's second use (bar: probabilistic Sharpe 0.975): EMA 150 on the
+top 20 coins by trailing volume, 93 of 106 coins in the top 20 at some point.
+-1.2%/yr, Sharpe 0.01, worst drawdown -26.8% (hold of the same coins:
+-26.3%/yr, -97.6%), profitable in 2 of 7 years, probabilistic Sharpe 0.51.
+Failed the Sharpe, years and confidence criteria. Worse than H2 on the same
+coins (0.38). v4 excludes the market leaders by construction (they are the
+research coins), so its most traded coins are second-tier: the trend edge
+doesn't hold there. v4 has 3 uses left.
 
 ---
 
