@@ -4,7 +4,8 @@ Same entries (4h setups, 3 or 4 confluence categories), different exits:
 
   ladder         current default: half at TP1 (next zone / Fibonacci), half at TP2
                  (measured move), stop to entry after TP1, 3 ATR trail after 2R
-  measured_move  everything at the pattern's measured-move target
+  measured_move  everything at the pattern's measured-move target (before 2026-11-23 this
+                 silently fell back to 2R: the strategy didn't set a single target level)
   fixed_2r       target at 2x the risk
   fixed_3r       target at 3x the risk
   tp1_then_trail half at TP1, the rest trails at 3 ATR from the best price (no TP2)

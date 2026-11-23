@@ -49,6 +49,19 @@ def _funding_counts(index: pd.DatetimeIndex, hours: int) -> np.ndarray:
     return ((end - 1) // f - (t - 1) // f).astype(int)
 
 
+def risk_atr(df: pd.DataFrame, risk) -> np.ndarray:
+    """ATR for the risk rules: on the strategy's candles, or on ``risk.atr_tf``.
+
+    A higher-timeframe ATR only uses closed higher-timeframe candles (the
+    same alignment as ``tf=`` in strategy conditions), so it adds no look-ahead.
+    """
+    if not getattr(risk, "atr_tf", None):
+        return atr(df, risk.atr_period).to_numpy()
+    from ..signals.core import FeatureCache
+    v = FeatureCache(df).indicator("atr", tf=risk.atr_tf, length=risk.atr_period)
+    return (v.iloc[:, 0] if isinstance(v, pd.DataFrame) else v).to_numpy(float)
+
+
 def run_backtest(
     df: pd.DataFrame,
     strategy,
@@ -100,7 +113,7 @@ def run_backtest(
              for c in PRICE_COLUMNS}
 
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
-    atr_v = atr(df, risk.atr_period).to_numpy()
+    atr_v = risk_atr(df, risk)
     step_s = (df.index[1] - df.index[0]).total_seconds() if len(df) > 1 else 86400.0
     bars_per_year = 365 * 24 * 3600 / step_s
     ann_vol = (np.log(df["close"]).diff().rolling(risk.vol_lookback).std()

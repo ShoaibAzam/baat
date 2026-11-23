@@ -452,7 +452,7 @@ def _anchored_vwap(df, anchor, k_atr):
 
 
 @register("confluence_zones", "Nearest zones above/below where different kinds of levels cluster",
-          zone_atr=0.5, min_types=2, k_atr=3.0, lookback=720, round_step=1000.0)
+          zone_atr=0.5, min_types=2, k_atr=3.0, lookback=720, round_step="auto")
 def _confluence_zones(df, zone_atr, min_types, k_atr, lookback, round_step):
     from ..levels.hub import confluence_zones
     return confluence_zones(df, zone_atr=zone_atr, min_types=min_types, k_atr=k_atr, lookback=lookback,

@@ -11,12 +11,52 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs the four diagnostic questions on v2 train (entry study, trend
-   filter, trend baseline, exits) and decides the direction from the results
-2. Owner reviews the pattern and trade galleries and saves labels in `experiments/labels/`
-3. Tune detectors against the labels; add a loader for futures funding / open-interest data once downloaded
-4. Validate the strategies on v2 with the experiment runner, then one holdout check
-5. Choose an exchange you can legitimately reach, then paper trading
+1. Owner runs the Phase B checks on v2 train (stop study, pattern vs channel,
+   per-family entry studies, 5m check); then H1's final settings are chosen
+   and written down
+2. Phase C: daily/weekly level awareness, range trading (regime-switched)
+3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
+4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
+   tune detectors against the labels; a loader for the funding-rate files
+5. A portfolio backtest (all coins at once, shared risk); then an exchange you
+   can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: Phase A and B: fixes, stop study, pattern entries with trend exits
+
+The v2 diagnostics showed: pattern entries with the daily trend have a
+multi-day edge; plain trend following captures trends far better; the
+pattern strategy's exits and tight stops waste the edge. This round fixes
+two problems found on the way and builds the pieces to test the combination.
+
+### Fixed
+- **Behaviour change:** round-number levels now scale to the coin's price
+  (`step="auto"`, a power of ten near 5% of the price). The fixed $1,000
+  step meant no round numbers near the price for XRP, BNB or SOL, so one
+  level source behind confluence zones (TP1 targets, zone checks) was
+  missing on 4 of 5 coins. BTC above $20,000 is unchanged ($1,000 steps).
+- `multi_pattern` now sets its measured move as the single target level too.
+  Before, risk setups with `LevelTarget` (e.g. "pattern", and the
+  "measured_move" exit of `multi_pattern_exits.py`) silently fell back to a
+  2R target, so step 4's "measured_move" rows were really 2R.
+
+### Added
+- Stop study in `scripts/entry_study.py`: each entry held to the horizon
+  unless a stop is hit first (pattern stop, 1-2x 4h ATR, 1-3x daily ATR),
+  with the share stopped out, average R, and how many stopped-out entries
+  would have been in profit without the stop; plus how far entries and
+  winners went against the entry first, in daily ATRs.
+- `Risk(atr_tf="1d")` / `--atr-tf`: ATR for stops, targets, trails and caps
+  from a higher timeframe (closed candles only).
+- `pattern_trend` strategy: daily trend filter, confluence, pattern or
+  channel-breakout entry, optional opposite-channel exit; risk preset
+  `trend_pattern` (stop 2 daily ATRs, no target). `pattern_confluence`
+  shares the confluence check with `multi_pattern` (unchanged behaviour).
+- `experiments/pattern_vs_channel.py`: pattern vs channel entries with the
+  same filters, stops and exits (3R, daily-ATR trail, one week; with and
+  without the channel exit).
+- `experiments/hypotheses/`: H1 written down before any validation run.
 
 ---
 

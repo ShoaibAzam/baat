@@ -124,6 +124,46 @@ def main() -> None:
                 cells.append(cell(r.iloc[0], main_h) + f" n={int(r.iloc[0]['events'])}" if len(r) and r.iloc[0]["events"] else "-")
             print(f"{sym:<10}" + "".join(f"{c:>30}" for c in cells))
 
+    st = res.stops
+    if len(st):
+        show_h = horizons[1:] or horizons
+        for group in ("all", "with trend"):
+            g = st[st["group"] == group]
+            if g.empty:
+                continue
+            print(f"\nStops ({group} entries): mean return / share stopped out / average R, if the trade is held "
+                  f"to the horizon unless the stop is hit first")
+            print(f"{'stop':<14}{'size':>8}" + "".join(f"{'after ' + h:>30}" for h in show_h))
+            for rule in g["rule"].unique():
+                r = g[g["rule"] == rule].set_index("horizon")
+                size = r["median_stop_pct"].iloc[0]
+                cells = []
+                for h in show_h:
+                    if h not in r.index:
+                        cells.append("-")
+                        continue
+                    x = r.loc[h]
+                    rr = "" if x["mean_r"] != x["mean_r"] else f" / {x['mean_r']:+.2f}R"
+                    cells.append(f"{x['mean']:+.2%} / {x['stopped']:.0%}{rr}")
+                print(f"{rule:<14}{'-' if size != size else f'{size:.1%}':>8}" + "".join(f"{c:>30}" for c in cells))
+            rec = g[(g["horizon"] == show_h[-1]) & (g["rule"] == "pattern stop")]
+            if len(rec):
+                print(f"  pattern stop: {rec['stopped_then_recovered'].iloc[0]:.0%} of entries were stopped out "
+                      f"but would have been in profit after {show_h[-1]} without the stop")
+    adv = res.adverse
+    if len(adv):
+        print("\nHow far price went against the entry first, in daily ATRs (median / 75% / 90% of entries):")
+        print(f"{'':<26}" + "".join(f"{'by ' + h:>22}" for h in horizons))
+        for group in ("all", "with trend"):
+            for who in ("winners", "all entries"):
+                a = adv[(adv["group"] == group) & (adv["entries"] == who)].set_index("horizon")
+                if a.empty:
+                    continue
+                cells = [f"{a.loc[h, 'p50']:.2f} / {a.loc[h, 'p75']:.2f} / {a.loc[h, 'p90']:.2f}" if h in a.index else "-"
+                         for h in horizons]
+                print(f"{group + ', ' + who:<26}" + "".join(f"{c:>22}" for c in cells))
+        print("  A stop tighter than what most winners go through first will cut them out before the move.")
+
     print("\nHow to read: an entry edge shows as 'mean' above 'random' with rnd>= under 5%, in most coins. "
           "In the trend rows the random entries share the trend state, so a gap there is the timing's own "
           "value; compare 'random' in 'long with trend' vs 'long against trend' to see what the trend "
@@ -134,7 +174,9 @@ def main() -> None:
     t.to_csv(f"{base}-pooled.csv", index=False)
     ps.to_csv(f"{base}-per-coin.csv", index=False)
     res.events.to_csv(f"{base}-entries.csv", index=False)
-    print(f"\nSaved: {base}-pooled.csv, -per-coin.csv, -entries.csv")
+    res.stops.to_csv(f"{base}-stops.csv", index=False)
+    res.adverse.to_csv(f"{base}-adverse.csv", index=False)
+    print(f"\nSaved: {base}-pooled.csv, -per-coin.csv, -entries.csv, -stops.csv, -adverse.csv")
 
 
 if __name__ == "__main__":

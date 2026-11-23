@@ -304,23 +304,53 @@ def multi_pattern(families: str = "all", setup_tf: str = "4h", k_atr: float = 3.
     half at each, stop to entry after TP1).
     """
     from ..backtest.risk import RISK_PRESETS
-    from .conditions import (
-        cvd_falling, cvd_rising, fib_target, room_to_resistance, room_to_support, structure_trend, trending,
-        zone_level,
-    )
-    from .core import at_least_categories
+    from .conditions import fib_target
 
     p = dict(family=families, k_atr=k_atr, tf=setup_tf)
     setup_long = pattern_signal(side="long", **p).within(setup_hold)
     setup_short = pattern_signal(side="short", **p).within(setup_hold)
     trig_long = close > high.rolling_max(entry_channel).shift(1)
     trig_short = close < low.rolling_min(entry_channel).shift(1)
+    conf_long, conf_short = pattern_confluence(min_categories, setup_tf, k_atr, trend_tf, momentum_tf, zone_lookback)
+    zl = dict(tf=setup_tf, lookback=zone_lookback)
+    lvl = lambda which: pattern_level(which=which, **p).hold(setup_hold)
+    zone_long = ind("confluence_zones", column="zone_above_1", **zl)
+    zone_short = ind("confluence_zones", column="zone_below_1", **zl)
+    proj = fib_target("proj", 1.0, k_atr=k_atr, tf=setup_tf)
+    return RuleStrategy(
+        long_entry=setup_long & trig_long & conf_long,
+        short_entry=setup_short & trig_short & conf_short,
+        long_stop_level=lvl("long_stop"), short_stop_level=lvl("short_stop"),
+        long_tp1_level=zone_long.or_else(proj), short_tp1_level=zone_short.or_else(proj),
+        long_tp2_level=lvl("long_target"), short_tp2_level=lvl("short_target"),
+        # the measured move also as the single target, for risk setups with LevelTarget (e.g. "pattern")
+        long_target_level=lvl("long_target"), short_target_level=lvl("short_target"),
+        name=f"multi_pattern@{setup_tf}_min{min_categories}",
+        notes=f"any of {families} on {setup_tf} + entry breakout + {min_categories} of 5 categories",
+        params=dict(families=families, setup_tf=setup_tf, k_atr=k_atr, setup_hold=setup_hold,
+                    entry_channel=entry_channel, min_categories=min_categories, trend_tf=trend_tf,
+                    momentum_tf=momentum_tf, zone_lookback=zone_lookback),
+        default_risk=RISK_PRESETS["pattern_ladder"],
+    )
+
+
+def pattern_confluence(min_categories: int = 3, setup_tf: str = "4h", k_atr: float = 3.0, trend_tf: str = "1d",
+                       momentum_tf: str = "1h", zone_lookback: int = 180):
+    """The multi-pattern confluence check: (long condition, short condition).
+
+    At least ``min_categories`` of: trend (daily close vs its 50 EMA, or swing
+    structure on ``setup_tf``), momentum (RSI/MACD on ``momentum_tf``), flow
+    (CVD / taker buy ratio; never met on data without taker volume), level
+    (2 ATR of room to the next level on ``setup_tf``), regime (trending).
+    """
+    from .conditions import cvd_falling, cvd_rising, room_to_resistance, room_to_support, structure_trend, trending
+    from .core import at_least_categories
+
     daily_up = price_close_tf(trend_tf) > ind("ema", length=50, tf=trend_tf)
     rsi = ind("rsi", length=14, tf=momentum_tf)
     hist = ind("macd", column="macd_hist", tf=momentum_tf)
     tbr = ind("taker_buy_ratio", length=4)
     regime = trending(0.3, tf=setup_tf)
-    zl = dict(tf=setup_tf, lookback=zone_lookback)
     conf_long = at_least_categories(
         min_categories,
         trend=[daily_up, structure_trend("long", k_atr, tf=setup_tf)],
@@ -337,22 +367,71 @@ def multi_pattern(families: str = "all", setup_tf: str = "4h", k_atr: float = 3.
         level=room_to_support(2.0, tf=setup_tf, lookback=zone_lookback),
         regime=regime,
     )
-    lvl = lambda which: pattern_level(which=which, **p).hold(setup_hold)
-    zone_long = ind("confluence_zones", column="zone_above_1", **zl)
-    zone_short = ind("confluence_zones", column="zone_below_1", **zl)
-    proj = fib_target("proj", 1.0, k_atr=k_atr, tf=setup_tf)
+    return conf_long, conf_short
+
+
+def pattern_trend(entry: str = "pattern", setup_tf: str = "4h", min_categories: int = 3, trend_ma: int = 200,
+                  families: str = "all", k_atr: float = 3.0, setup_hold: int = 24, entry_channel: int = 8,
+                  channel: int = 20, exit_channel: int = 0, trend_tf: str = "1d", momentum_tf: str = "1h",
+                  zone_lookback: int = 180) -> RuleStrategy:
+    """Trend following with pattern-timed entries (built from the v2 findings).
+
+    Long when ALL of:
+      - trend: the daily close is above its ``trend_ma``-day simple average
+        (0 = no trend filter); shorts only below it;
+      - setup, by ``entry``:
+          "pattern": any pattern of ``families`` broke out upwards on ``setup_tf``
+                     within ``setup_hold`` candles, and the strategy's candle closes
+                     above its previous ``entry_channel`` highs (as ``multi_pattern``);
+          "channel": the close breaks above the highest high of the last ``channel``
+                     ``setup_tf`` candles (a plain Donchian breakout: the comparison
+                     that shows whether patterns add anything);
+      - confluence: at least ``min_categories`` categories agree (``pattern_confluence``).
+    Exit: ``exit_channel`` > 0 closes a long when the close falls below the lowest
+    low of the last ``exit_channel`` ``setup_tf`` candles (shorts mirror), the
+    trend follower's patient exit. Stops and targets come from the risk setup;
+    the default stops at 2 daily ATRs with no target (``RISK_PRESETS["trend_pattern"]``).
+    Pattern entries also carry the pattern's stop, target and TP levels, so
+    the pattern risk presets work with them too.
+    """
+    from ..backtest.risk import RISK_PRESETS
+
+    if entry not in ("pattern", "channel"):
+        raise ValueError("entry must be 'pattern' or 'channel'")
+    conf_long, conf_short = pattern_confluence(min_categories, setup_tf, k_atr, trend_tf, momentum_tf, zone_lookback)
+    levels = {}
+    if entry == "pattern":
+        p = dict(family=families, k_atr=k_atr, tf=setup_tf)
+        setup_long = pattern_signal(side="long", **p).within(setup_hold) & (close > high.rolling_max(entry_channel).shift(1))
+        setup_short = pattern_signal(side="short", **p).within(setup_hold) & (close < low.rolling_min(entry_channel).shift(1))
+        lvl = lambda which: pattern_level(which=which, **p).hold(setup_hold)
+        levels = dict(long_stop_level=lvl("long_stop"), short_stop_level=lvl("short_stop"),
+                      long_target_level=lvl("long_target"), short_target_level=lvl("short_target"),
+                      long_tp2_level=lvl("long_target"), short_tp2_level=lvl("short_target"))
+    else:
+        dc = dict(length=channel, tf=setup_tf)
+        setup_long = close > ind("donchian", column=f"dc_upper_{channel}", **dc)
+        setup_short = close < ind("donchian", column=f"dc_lower_{channel}", **dc)
+    long_entry, short_entry = setup_long & conf_long, setup_short & conf_short
+    if trend_ma:
+        up = price_close_tf(trend_tf) > ind("sma", length=trend_ma, tf=trend_tf)
+        long_entry, short_entry = long_entry & up, short_entry & ~up
+    exits = {}
+    if exit_channel:
+        dx = dict(length=exit_channel, tf=setup_tf)
+        exits = dict(long_exit=close < ind("donchian", column=f"dc_lower_{exit_channel}", **dx),
+                     short_exit=close > ind("donchian", column=f"dc_upper_{exit_channel}", **dx))
+    name = (f"pattern_trend@{entry}_{setup_tf}_min{min_categories}_ma{trend_ma}"
+            + (f"_x{exit_channel}" if exit_channel else ""))
     return RuleStrategy(
-        long_entry=setup_long & trig_long & conf_long,
-        short_entry=setup_short & trig_short & conf_short,
-        long_stop_level=lvl("long_stop"), short_stop_level=lvl("short_stop"),
-        long_tp1_level=zone_long.or_else(proj), short_tp1_level=zone_short.or_else(proj),
-        long_tp2_level=lvl("long_target"), short_tp2_level=lvl("short_target"),
-        name=f"multi_pattern@{setup_tf}_min{min_categories}",
-        notes=f"any of {families} on {setup_tf} + entry breakout + {min_categories} of 5 categories",
-        params=dict(families=families, setup_tf=setup_tf, k_atr=k_atr, setup_hold=setup_hold,
-                    entry_channel=entry_channel, min_categories=min_categories, trend_tf=trend_tf,
-                    momentum_tf=momentum_tf, zone_lookback=zone_lookback),
-        default_risk=RISK_PRESETS["pattern_ladder"],
+        long_entry=long_entry, short_entry=short_entry, **exits, **levels, name=name,
+        notes=f"{entry} entries on {setup_tf}, {min_categories} categories, trend {trend_ma}d"
+              + (f", exit on {exit_channel}-candle channel" if exit_channel else ""),
+        params=dict(entry=entry, setup_tf=setup_tf, min_categories=min_categories, trend_ma=trend_ma,
+                    families=families, k_atr=k_atr, setup_hold=setup_hold, entry_channel=entry_channel,
+                    channel=channel, exit_channel=exit_channel, trend_tf=trend_tf, momentum_tf=momentum_tf,
+                    zone_lookback=zone_lookback),
+        default_risk=RISK_PRESETS["trend_pattern"],
     )
 
 
@@ -363,6 +442,7 @@ def price_close_tf(tf):
 
 LIBRARY = {
     "multi_pattern": multi_pattern,
+    "pattern_trend": pattern_trend,
     "mtf_confluence": mtf_confluence,
     "pattern_breakout": pattern_breakout,
     "donchian_breakout": donchian_breakout,

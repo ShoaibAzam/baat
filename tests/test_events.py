@@ -88,3 +88,17 @@ def test_run_event_study_and_chart():
     assert any(t.name == "Price" for t in fig.data)
     with pytest.raises(ValueError):
         run_event_study(df, "fade", "round")
+
+
+def test_round_levels_auto_step_fits_the_price():
+    from baat.levels.round import auto_step
+    assert list(auto_step([30000, 2000, 300, 25, 0.5])) == pytest.approx([1000, 100, 10, 1, 0.01])
+    for scale in (1.0, 1e-4):                       # same shape at BTC-like and XRP-like prices
+        df = make_candles(n=300, seed=3)
+        df[["open", "high", "low", "close"]] *= scale
+        lv = round_levels(df, step="auto", per_side=2)
+        last = lv[lv["asof"] == df.index[-1]]
+        c = df["close"].iloc[-1]
+        step = auto_step([c])[0]
+        assert len(last) == 4 and (last["price"] - c).abs().max() <= 2 * step + 1e-12
+        assert set(last["rank"]) <= {1, 2}

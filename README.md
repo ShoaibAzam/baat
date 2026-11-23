@@ -389,7 +389,7 @@ Reference levels from many sources, all causal:
 | `volume_profile` | previous period's point of control and value area high/low (70% of volume) |
 | `anchored_vwap` | VWAP from the latest confirmed swing low / high, or week / month start |
 | `fib` | retracements (0.382-0.786), extensions (1.272-2.0) and A-B-C projections of the latest confirmed swing leg |
-| pivots, round numbers | the S/R levels and round-number levels used so far |
+| pivots, round numbers | the S/R levels, and round numbers scaled to the coin's price (`step="auto"`: $1,000 for BTC at 30,000, $100 for ETH at 2,000, $0.01 for XRP at 0.50) |
 
 `confluence_zones` groups levels within `zone_atr` ATR of each other. A
 zone's **strength** is the number of *different kinds* of level in it (a
@@ -543,6 +543,7 @@ run with any risk setup.
 | Stop | `AtrStop(1.5)`, `LevelStop(0.25)` (just beyond the S/R level), `PercentStop(0.02)` | `--stop level:0.25` |
 | Stricter stop | `max_stop_atr` / `max_stop_pct`: the stop is never further than N ATR / N% from the entry; a closer pattern stop is kept | `--max-stop-pct 0.01` |
 | Target | `AtrTarget(3)`, `RMultipleTarget(2)` (2x the risk), `LevelTarget()` (just before the next level), `None` | `--target r:2` |
+| ATR timeframe | `atr_tf="1d"`: stops, targets, trails and caps measured in ATRs of a higher timeframe (closed candles only), so a 15m strategy can hold a stop sized for multi-day moves | `--atr-tf 1d` |
 | Trailing stop | `trail_atr`: follows the close at N ATR, never moves back; `trail_after_r`: only once the trade has been N R in profit | `--trail-atr 3 --trail-after-r 1` |
 | Partial profit | `partial_r`: close `partial_frac` of the position at N R (limit order), then stop to entry for the rest | `--partial-r 1 --partial-frac 0.5` |
 | Target ladder | `take_profits=(("tp1", 0.5), ("tp2", 0.5))`: exits at the strategy's TP levels (Fibonacci, zones, measured move) or `"r:1.5"`; `ladder_min_r` skips levels too close | preset `pattern_ladder` |
@@ -665,6 +666,37 @@ trend filter on/off, longs vs shorts) and `experiments/multi_pattern_exits.py`
 trade-detail table for the top rows: Sharpe, return per drawdown, longs vs
 shorts, average win and loss, how far trades ran (MFE) and how much winners
 gave back. `--timeframes 4h,1d` overrides an experiment's timeframes.
+
+**How far against you first, and which stop survives it:** the entry study
+also prints a stop table (no stop, the pattern stop, 1-2x 4h ATR, 1-3x daily
+ATR): each entry held to the horizon unless that stop is hit first, with the
+share stopped out and the average R. A second table shows how far entries,
+and winners in particular, went against the entry before each horizon, in
+daily ATRs. A stop tighter than what most winners go through first cuts
+them out before the move.
+
+### Pattern entries with trend-following exits (`pattern_trend`)
+
+Built from the v2 findings: a daily 200-day trend filter, 3-category
+confluence, and either a pattern breakout (`entry="pattern"`) or a plain
+4h channel breakout (`entry="channel"`) as the trigger; optional exit on
+the opposite 4h channel (`exit_channel=20`); default stop 2 daily ATRs, no
+target (risk preset `trend_pattern`).
+
+```bash
+python scripts/run_experiment.py experiments/pattern_vs_channel.py --split train --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT
+```
+
+compares the two triggers with identical filters, stops and exits. If
+patterns don't beat a channel breakout, they belong as a filter rather than
+the entry.
+
+### Hypotheses are written down first
+
+`experiments/hypotheses/` holds each hypothesis to be tested on
+`validation`: the claim, the exact system, the success criteria, written and
+committed before the run. H1 (pattern-timed trend following) is there now;
+its final settings are chosen on `train` and filled in before validation.
 
 Experiments on a split that isn't the first (validation, holdout) use the
 earlier data to warm indicators up, so the evaluation starts on the split's

@@ -76,6 +76,68 @@ def forward_moves(df: pd.DataFrame, pos: np.ndarray, direction: np.ndarray, hori
     return ret, mv
 
 
+STOP_RULES = ["no stop", "pattern stop", "1x 4h ATR", "2x 4h ATR", "1x 1d ATR", "2x 1d ATR", "3x 1d ATR"]
+
+
+def stop_outcomes(df: pd.DataFrame, pos: np.ndarray, direction: np.ndarray, dist: np.ndarray,
+                  horizons: list[int], cost: float) -> tuple[np.ndarray, np.ndarray]:
+    """Returns with a protective stop ``dist`` (price units) below/above the entry, else exit at the horizon.
+
+    Entry at open[pos+1]; the stop is checked on every candle from the entry
+    candle on (a gap through the stop fills at that candle's open). Returns
+    (net return [n, H], stopped [n, H] as bool); NaN where ``dist`` is not a
+    positive number.
+    """
+    from numpy.lib.stride_tricks import sliding_window_view
+    o, h, l = (df[k].to_numpy(float) for k in ("open", "high", "low"))
+    n, H = len(pos), len(horizons)
+    ret = np.full((n, H), np.nan)
+    stopped = np.zeros((n, H), bool)
+    hmax = max(horizons)
+    e = pos + 1
+    ok = np.isfinite(dist) & (dist > 0) & (e + hmax < len(o))
+    if not ok.any():
+        return ret, stopped
+    idx, d, ds = e[ok], direction[ok], dist[ok]
+    entry = o[idx]
+    stop = entry - d * ds
+    wl = sliding_window_view(l, hmax)[idx]
+    wh = sliding_window_view(h, hmax)[idx]
+    wo = sliding_window_view(o, hmax)[idx]
+    hit = np.where(d[:, None] > 0, wl <= stop[:, None], wh >= stop[:, None])
+    first = np.where(hit.any(1), hit.argmax(1), hmax)
+    fo = wo[np.arange(len(idx)), np.minimum(first, hmax - 1)]
+    fill = np.where(d > 0, np.minimum(fo, stop), np.maximum(fo, stop))   # gap through the stop: the open
+    stop_ret = d * (fill - entry) / entry - cost
+    for j, hz in enumerate(horizons):
+        s = first < hz
+        end_ret = d * (o[idx + hz] - entry) / entry - cost
+        ret[ok, j] = np.where(s, stop_ret, end_ret)
+        stopped[ok, j] = s
+    return ret, stopped
+
+
+def adverse_excursion(df: pd.DataFrame, pos: np.ndarray, direction: np.ndarray, horizons: list[int],
+                      unit: np.ndarray) -> np.ndarray:
+    """How far price went against each entry before each horizon, in ``unit`` (e.g. daily ATR)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    o, h, l = (df[k].to_numpy(float) for k in ("open", "high", "low"))
+    out = np.full((len(pos), len(horizons)), np.nan)
+    hmax = max(horizons)
+    e = pos + 1
+    ok = (e + hmax < len(o)) & np.isfinite(unit) & (unit > 0)
+    if not ok.any():
+        return out
+    idx, d = e[ok], direction[ok]
+    entry = o[idx]
+    wl = sliding_window_view(l, hmax)[idx]
+    wh = sliding_window_view(h, hmax)[idx]
+    for j, hz in enumerate(horizons):
+        worst = np.where(d > 0, entry - wl[:, :hz].min(1), wh[:, :hz].max(1) - entry)
+        out[ok, j] = np.maximum(worst, 0) / unit[ok]
+    return out
+
+
 @dataclass
 class EntryEdgeResult:
     horizons: list            # labels, e.g. ["4h", "1d", "3d", "1w"]
@@ -83,6 +145,8 @@ class EntryEdgeResult:
     per_symbol: pd.DataFrame  # one row per symbol and group
     events: pd.DataFrame      # every entry with its forward returns
     notes: list = field(default_factory=list)
+    stops: pd.DataFrame = field(default_factory=pd.DataFrame)    # stop rule x group x horizon
+    adverse: pd.DataFrame = field(default_factory=pd.DataFrame)  # how far entries went against you first
 
 
 def _group_masks(direction: np.ndarray, trend_up: np.ndarray) -> dict:
@@ -111,6 +175,7 @@ def run_entry_edge(frames: dict, strategy_factory, horizons: list[str], timefram
     rng = np.random.default_rng(seed)
     G, H = len(GROUPS), len(hz)
     events, per_rows = [], []
+    stop_acc, adv_acc = {}, []
     # pooled accumulators: event sums/counts and random sums per run
     ev_sum = np.zeros((G, H)); ev_n = np.zeros((G, H)); ev_win = np.zeros((G, H)); ev_mv = np.zeros((G, H))
     rnd_sum = np.zeros((G, H, runs)); rnd_n = np.zeros((G, H))
@@ -182,6 +247,29 @@ def run_entry_edge(frames: dict, strategy_factory, horizons: list[str], timefram
         for j, h in enumerate(horizons):
             ev[f"ret_{h}"] = ret[:, j]
             ev[f"atr_move_{h}"] = mv[:, j]
+        # --- stop study: what each stop rule does to these entries ---
+        e1 = np.minimum(pos + 1, n - 1)
+        entry_px = df["open"].to_numpy(float)[e1]
+        a4 = ind("atr", length=14, tf="4h").evaluate(cache).to_numpy(float)[pos]
+        a1d = ind("atr", length=14, tf="1d").evaluate(cache).to_numpy(float)[pos]
+        dist = {"no stop": np.full(len(pos), np.inf),
+                "1x 4h ATR": a4, "2x 4h ATR": 2 * a4, "1x 1d ATR": a1d, "2x 1d ATR": 2 * a1d, "3x 1d ATR": 3 * a1d}
+        if {"long_stop_level", "short_stop_level"} <= set(sig.columns):
+            lvl = np.where(d > 0, sig["long_stop_level"].to_numpy(float)[pos],
+                           sig["short_stop_level"].to_numpy(float)[pos])
+            stop_px = lvl - d * 0.1 * atr[pos]               # the backtests' LevelStop(0.1)
+            dist["pattern stop"] = d * (entry_px - stop_px)
+        with_trend = (d > 0) == trend_up[pos]
+        for rule, ds in dist.items():
+            if rule == "no stop":
+                r_, s_ = ret, np.zeros_like(ret, bool)
+            else:
+                r_, s_ = stop_outcomes(df, pos, d, ds, hz, cost)
+            stop_acc.setdefault(rule, []).append((r_, s_, ret, np.where(np.isfinite(ds), ds / entry_px, np.nan),
+                                                  with_trend))
+        adv_acc.append((adverse_excursion(df, pos, d, hz, a1d), ret, with_trend))
+        ev["with_trend"] = with_trend
+        ev["adverse_1d_atr_" + horizons[-1]] = adv_acc[-1][0][:, -1]
         events.append(ev)
         say(f"  {sym}: {len(lo_pos)} long and {len(sh_pos)} short signals, {len(pos)} used")
     rows = []
@@ -198,5 +286,39 @@ def run_entry_edge(frames: dict, strategy_factory, horizons: list[str], timefram
                 row[f"atr_move_{h}"] = ev_mv[gi, j] / ev_n[gi, j]
         rows.append(row)
     notes.append(f"costs: {cost:.2%} round trip ({costs} taker fees + slippage, no funding)")
+    stop_rows, adv_rows = [], []
+    for rule in [r for r in STOP_RULES if r in stop_acc]:
+        parts = stop_acc[rule]
+        r_all = np.vstack([p[0] for p in parts]); s_all = np.vstack([p[1] for p in parts])
+        free = np.vstack([p[2] for p in parts]); dpct = np.concatenate([p[3] for p in parts])
+        wt = np.concatenate([p[4] for p in parts])
+        for group, m in (("all", np.ones(len(wt), bool)), ("with trend", wt)):
+            for j, h in enumerate(horizons):
+                ok = m & np.isfinite(r_all[:, j])
+                if not ok.any():
+                    continue
+                rs, ss, fr = r_all[ok, j], s_all[ok, j], free[ok, j]
+                dp = dpct[ok]
+                stop_rows.append({
+                    "rule": rule, "group": group, "horizon": h, "entries": int(ok.sum()),
+                    "mean": float(rs.mean()), "stopped": float(ss.mean()),
+                    # stopped out, although without a stop the trade was in profit at the horizon
+                    "stopped_then_recovered": float((ss & (fr > 0)).mean()),
+                    "median_stop_pct": float(np.nanmedian(dp)) if np.isfinite(dp).any() else np.nan,
+                    "mean_r": float(np.nanmean(rs / dp)) if np.isfinite(dp).any() else np.nan,
+                })
+    if adv_acc:
+        adv = np.vstack([a[0] for a in adv_acc]); fr = np.vstack([a[1] for a in adv_acc])
+        wt = np.concatenate([a[2] for a in adv_acc])
+        for group, m in (("all", np.ones(len(wt), bool)), ("with trend", wt)):
+            for j, h in enumerate(horizons):
+                for who, sel in (("winners", fr[:, j] > 0), ("all entries", np.isfinite(fr[:, j]))):
+                    x = adv[m & sel, j]
+                    x = x[np.isfinite(x)]
+                    if len(x):
+                        adv_rows.append({"group": group, "horizon": h, "entries": who, "n": len(x),
+                                         "p50": float(np.percentile(x, 50)), "p75": float(np.percentile(x, 75)),
+                                         "p90": float(np.percentile(x, 90))})
     return EntryEdgeResult(horizons, pd.DataFrame(rows), pd.DataFrame(per_rows),
-                           pd.concat(events, ignore_index=True) if events else pd.DataFrame(), notes)
+                           pd.concat(events, ignore_index=True) if events else pd.DataFrame(), notes,
+                           pd.DataFrame(stop_rows), pd.DataFrame(adv_rows))

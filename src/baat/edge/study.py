@@ -145,7 +145,7 @@ def run_event_study(
     start=None,
     lookback: int = 720,
     top: int = 5,
-    round_step: float = 1000.0,
+    round_step: float | str = "auto",
     sweep_atr: float = 0.1,
     break_atr: float = 0.1,
     target_atr: float = 2.0,

@@ -132,7 +132,7 @@ def anchored_vwap(df: pd.DataFrame, anchor: str = "swing_low", k_atr: float = 3.
     return pd.Series(out, index=df.index, name=f"avwap_{anchor}")
 
 
-def level_sources(df: pd.DataFrame, k_atr: float = 3.0, lookback: int = 720, round_step: float = 1000.0,
+def level_sources(df: pd.DataFrame, k_atr: float = 3.0, lookback: int = 720, round_step: float | str = "auto",
                   include: tuple = ("pivot", "round", "fib", "day", "week", "session", "profile", "vwap")):
     """All reference levels per candle: list of (column array, kind) pairs."""
     from .causal import rolling_levels
@@ -188,7 +188,7 @@ def level_sources(df: pd.DataFrame, k_atr: float = 3.0, lookback: int = 720, rou
 
 
 def confluence_zones(df: pd.DataFrame, zone_atr: float = 0.5, min_types: int = 2, k_atr: float = 3.0,
-                     lookback: int = 720, round_step: float = 1000.0, include: tuple | None = None) -> pd.DataFrame:
+                     lookback: int = 720, round_step: float | str = "auto", include: tuple | None = None) -> pd.DataFrame:
     """Nearest confluence zones above and below the close on each candle.
 
     Columns: zone_above_1/2 and zone_below_1/2 (zone price = mean of its

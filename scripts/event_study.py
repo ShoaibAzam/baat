@@ -48,7 +48,8 @@ def main() -> None:
     p.add_argument("--split", default="train", help="a split from the reference manifest (train, holdout, ...) or all")
     p.add_argument("--event", default="all", choices=["all", *EVENTS])
     p.add_argument("--levels", default="pivots", choices=["pivots", "round"])
-    p.add_argument("--round-step", type=float, default=1000.0, help="spacing of round numbers")
+    p.add_argument("--round-step", type=lambda v: v if v == "auto" else float(v), default="auto",
+                   help="spacing of round numbers, or 'auto' to fit the coin's price (default)")
     p.add_argument("--top", type=int, default=5)
     p.add_argument("--sweep-atr", type=float, default=0.1, help="how far past the level counts as a sweep")
     p.add_argument("--break-atr", type=float, default=0.1, help="how far past the level a close must be for a break")

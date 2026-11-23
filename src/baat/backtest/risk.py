@@ -145,6 +145,8 @@ class Risk:
     stop_atr: float = 1.5                 # shorthand for stop=AtrStop(stop_atr)
     target_atr: float | None = 3.0        # shorthand for target=AtrTarget(target_atr); None = no target
     atr_period: int = 14
+    atr_tf: str | None = None             # measure ATR on this higher timeframe (e.g. "4h", "1d") for stops,
+                                          # targets, trailing and caps; None = the strategy's own candles
     max_leverage: float = 3.0
     stop: object = None                   # AtrStop / LevelStop / PercentStop (overrides stop_atr)
     target: object = _UNSET               # AtrTarget / RMultipleTarget / LevelTarget / None
@@ -274,6 +276,8 @@ class Risk:
             v = getattr(self, name)
             if v is not None:
                 parts.append(label.format(v))
+        if self.atr_tf:
+            parts.append(f"ATR on {self.atr_tf}")
         parts.append(f"max leverage {self.max_leverage:g}x")
         return ", ".join(parts)
 
@@ -321,6 +325,8 @@ RISK_PRESETS = {
     # (levels closer than 1R are skipped; trailing at 3 ATR starts once the trade is 2R in profit)
     "pattern_ladder": replace(PATTERN, target=None, min_reward_r=None, take_profits=(("tp1", 0.5), ("tp2", 0.5)),
                               ladder_min_r=1.0, trail_atr=3.0, trail_after_r=2.0),
+    # pattern_trend: stop 2 daily ATRs from the entry, no target (exit by the strategy's channel or a trail)
+    "trend_pattern": Risk(stop=AtrStop(2.0), atr_tf="1d", target=None),
     # trend following: size for 25%/yr volatility, wide 3 ATR stop, no target
     "trend_vol": Risk(sizing="vol_target", vol_target=0.25, stop=AtrStop(3.0), target=None, max_leverage=2.0),
 }
