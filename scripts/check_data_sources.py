@@ -103,11 +103,8 @@ def check(method, url, body, expect):
 
 
 def main() -> None:
-    try:
-        import sys
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    from baat.cli import setup_console
+    setup_console()
     results = []
     print(f"{'source':<34}{'status':<11}{'time':>8}  detail")
     for name, purpose, method, url, body, expect in CHECKS:
