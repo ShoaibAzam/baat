@@ -230,7 +230,8 @@ def symbol_summary(table: pd.DataFrame) -> pd.DataFrame:
     """
     if "symbol" not in table or table["symbol"].nunique() < 2:
         return pd.DataFrame()
-    t = table.assign(_win=table["return"] > 0, _beat=table["return"] > table["buy_hold"])
+    t = table.assign(_win=table["return"] > 0, _beat=table["return"] > table["buy_hold"],
+                     _ret_dd=table["return"] / table["max_dd"].abs().replace(0, np.nan))
     g = t.groupby("combination", sort=False)
     out = pd.DataFrame({
         "symbols": g["symbol"].nunique(),
@@ -239,6 +240,9 @@ def symbol_summary(table: pd.DataFrame) -> pd.DataFrame:
         "worst_return": g["return"].min(),
         "best_return": g["return"].max(),
         "median_max_dd": g["max_dd"].median(),
+        "median_sharpe": g["sharpe_ann"].median() if "sharpe_ann" in t else np.nan,
+        "worst_sharpe": g["sharpe_ann"].min() if "sharpe_ann" in t else np.nan,
+        "median_ret_dd": g["_ret_dd"].median(),
         "trades": g["trades"].sum(),
         "median_random_better": g["random_better"].median(),
         "beat_buy_hold": g["_beat"].mean(),

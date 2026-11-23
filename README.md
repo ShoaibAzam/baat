@@ -627,6 +627,10 @@ skipped with a note.
 python scripts/run_experiment.py experiments/multi_pattern.py --version v2 --split train --symbols BTCUSDT,ETHUSDT,SOLUSDT
 ```
 
+`python scripts/summarize_experiment.py <experiment name>` re-reads the
+newest saved results CSV and prints the across-coins table again (median and
+worst Sharpe, return per drawdown), sorted by `--sort`.
+
 For every combination the runner reports:
 
 | Column | Meaning | Want |

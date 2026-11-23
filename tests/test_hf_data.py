@@ -170,3 +170,13 @@ def test_later_split_uses_earlier_history_for_warmup(tmp_path, monkeypatch):
     eq = res.equity[res.table["label"].iloc[0]]
     assert eq.index[0] == pd.Timestamp("2024-02-01", tz="UTC")     # no candles lost to warm-up
     assert res.folds["start"].min() == pd.Timestamp("2024-02-01", tz="UTC")
+
+
+def test_symbol_summary_has_sharpe_columns():
+    from baat.experiments import symbol_summary
+    t = pd.DataFrame({"combination": ["a", "a", "b", "b"], "symbol": ["X", "Y", "X", "Y"],
+                      "return": [0.1, 0.2, -0.1, 0.3], "max_dd": [-0.05, -0.1, -0.2, -0.1], "trades": [5] * 4,
+                      "random_better": [0.0] * 4, "buy_hold": [0.0] * 4, "sharpe_ann": [1.0, 2.0, -0.5, 1.5]})
+    s = symbol_summary(t).set_index("combination")
+    assert s.loc["a", "median_sharpe"] == 1.5 and s.loc["b", "worst_sharpe"] == -0.5
+    assert s.loc["a", "median_ret_dd"] == pytest.approx(2.0)

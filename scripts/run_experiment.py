@@ -107,6 +107,9 @@ def main() -> None:
             "median return": s["median_return"].map("{:+.1%}".format),
             "worst": s["worst_return"].map("{:+.1%}".format),
             "best": s["best_return"].map("{:+.1%}".format),
+            "med Sharpe": s["median_sharpe"].map(lambda x: "-" if pd.isna(x) else f"{x:.2f}"),
+            "worst Sharpe": s["worst_sharpe"].map(lambda x: "-" if pd.isna(x) else f"{x:.2f}"),
+            "med ret/DD": s["median_ret_dd"].map(lambda x: "-" if pd.isna(x) else f"{x:.1f}"),
             "beat buy & hold": s["beat_buy_hold"].map("{:.0%}".format),
             "trades": s["trades"],
         }).to_string(index=False))

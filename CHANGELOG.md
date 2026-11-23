@@ -65,6 +65,9 @@ two problems found on the way and builds the pieces to test the combination.
   same filters, stops and exits (3R, daily-ATR trail, one week; with and
   without the channel exit).
 - `experiments/hypotheses/`: H1 written down before any validation run.
+- The across-coins table shows median and worst Sharpe and median return per
+  drawdown; `scripts/summarize_experiment.py` re-summarises a saved results
+  CSV (any sort order) without re-running the experiment.
 
 ---
 
