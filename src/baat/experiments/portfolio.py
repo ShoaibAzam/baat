@@ -89,9 +89,9 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
     res = run_backtest(df, Pre(), risk=r, costs=cm, initial_cash=10_000.0, start=df.index[begin])
     eq = res.equity.resample("1D").last().dropna()
     px = df["close"][df.index >= df.index[begin]].resample("1D").last().dropna()
-    strat_d = eq.pct_change().dropna()
+    strat_d = eq.pct_change(fill_method=None).dropna()
     m = res.metrics
-    return {"symbol": sym, "strategy": strat_d, "hold": px.pct_change().dropna(),
+    return {"symbol": sym, "strategy": strat_d, "hold": px.pct_change(fill_method=None).dropna(),
             "exposure": daily_exposure(res.trades, res.equity, strat_d.index),
             "trades": m["trades"], "total_return": m["total_return"], "fees": m["fees"], "funding": m["funding"],
             "start": df.index[begin], "end": df.index[-1]}
@@ -198,7 +198,7 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
     if btc.empty:
         try:
             b = load_ohlcv("BTCUSDT", "1d", version=version)["close"]
-            btc = b.pct_change().reindex(daily.index).dropna()
+            btc = b.ffill().pct_change(fill_method=None).reindex(daily.index).dropna()
         except (FileNotFoundError, KeyError, ValueError):
             pass
     stats = {"strategy": _stats(port), "hold": _stats(hold), "btc": _stats(btc),

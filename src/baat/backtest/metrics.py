@@ -15,7 +15,7 @@ def compute_metrics(equity: pd.Series, position: pd.Series, trades: pd.DataFrame
     n = len(trades)
     wins = trades["pnl"][trades["pnl"] > 0] if n else pd.Series(dtype=float)
     losses = trades["pnl"][trades["pnl"] <= 0] if n else pd.Series(dtype=float)
-    daily = equity.resample("1D").last().pct_change().dropna()
+    daily = equity.resample("1D").last().ffill().pct_change(fill_method=None).dropna()
     sharpe = float(daily.mean() / daily.std() * np.sqrt(365)) if len(daily) > 1 and daily.std() > 0 else np.nan
     return {
         "initial": initial_cash,

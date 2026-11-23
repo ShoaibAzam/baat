@@ -121,7 +121,7 @@ def _factory(strategy):
 
 
 def _daily_returns(equity: pd.Series) -> pd.Series:
-    return equity.resample("1D").last().pct_change().dropna()
+    return equity.resample("1D").last().ffill().pct_change(fill_method=None).dropna()
 
 
 def _read_log(log_path: Path | None) -> list[dict]:
