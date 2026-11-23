@@ -101,7 +101,7 @@ def main() -> None:
              "hold_calmar": h.get("calmar", math.nan), "positive_years": int((yrs > 0).sum()), "years": len(yrs),
              "positive_years_share": float((yrs > 0).mean()) if len(yrs) else math.nan,
              "coins_profitable_share": float((res.coins["return"] > 0).mean()), "psr": psr,
-             "coins_traded": len(res.coins)}
+             "coins_traded": len(res.coins), **({"carry": res.stats["carry"]} if "carry" in res.stats else {})}
     checks = evaluate_criteria(criteria, stats)
     checks.append({"criterion": f"Probabilistic Sharpe (test set bar, use {entry['use']})", "value": psr,
                    "required": f">= {entry['required_psr']:.3f}", "passed": bool(psr == psr and psr >= entry["required_psr"])})
@@ -115,6 +115,11 @@ def main() -> None:
         f = (lambda v: "-" if v != v else f"{v:.2f}") if k in ("sharpe", "calmar") else pct
         print(f"{label:<26}{f(s.get(k, math.nan)):>12}{f(h.get(k, math.nan)):>20}")
     print("Years: " + ", ".join(f"{y} {pct(v)}" for y, v in yrs.items()))
+    if "carry" in res.stats:
+        k = res.stats["carry"]
+        print(f"Carry: held {k['average_coins_held']:.1f} coins on average; squeeze days {k['squeeze_days']}; "
+              f"negative-funding days {k['negative_funding_days']} of {k['held_coin_days']} held coin-days; "
+              f"always hedged: {pct(res.stats['always_hedged'].get('cagr', math.nan))}/yr")
     print("\nResult (copy into the hypothesis file):\n")
     print(f"**Test on {args.test_set} (use {entry['use']}): {'PASSED' if passed else 'FAILED'}**\n")
     print("| Criterion | Value | Required | Result |\n|---|---|---|---|")

@@ -18,6 +18,18 @@ Tags used below:
 
 ---
 
+## 2026-11-23: H5 passed the gate; H5.md written (test on v4)
+
+"Carry: enter 10%, exit 3%, 5 coins, 7-day signal, no leverage": +6.1%/yr,
+Sharpe 7.42, worst drawdown -0.4%, 7/7 years and 25/25 coins profitable.
+Gate: PBO 0.08, CPCV median 7.28 (28/28 positive), deflated Sharpe 0.99 over
+60 trials; permutation not applicable. `experiments/hypotheses/H5.md`: test
+on v4 (use 3, bar 0.983) with carry-specific criteria (+3%/yr, Sharpe 2,
+drawdown no worse than -10%, 55% of years and coins profitable).
+`test_hypothesis.py` prints carry squeeze / negative-funding days.
+
+---
+
 ## 2026-11-23: H5 exploration: funding carry is a real but small, steady return
 
 8 candidates, research coins with spot data (25 of 33), all years, 2x perp margin.
