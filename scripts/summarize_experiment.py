@@ -55,7 +55,8 @@ def main() -> None:
     fmt = lambda f: (lambda x: "-" if pd.isna(x) else f.format(x))
     print("\n".join(str(p) for p in paths) + "\n")
     if "eval_start" in t:
-        w = t.groupby("symbol")["eval_start"].nunique()
+        # 4h and 15m candles start a few hours apart; only a difference of a day or more matters
+        w = t.assign(_d=pd.to_datetime(t["eval_start"], utc=True).dt.floor("D")).groupby("symbol")["_d"].nunique()
         if (w > 1).any():
             print("Note: these coins have different evaluation windows in the files combined: "
                   + ", ".join(w[w > 1].index) + "\n")
