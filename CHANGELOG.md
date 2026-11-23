@@ -11,7 +11,8 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs H2's one-time test on the fresh universe (commands in H2.md)
+1. Decide what to paper-trade forward (H2 failed on fresh coins; see H2.md),
+   and whether to define the trading universe by a liquidity rule
 2. Build: funding/open-interest downloader for the usable sources; regime
    switch + bear candidates + portfolio risk control (H2 design on 33 coins)
 3. Then flow/event ideas, Hyperliquid wallet study, paper runner
@@ -22,6 +23,18 @@ Tags used below:
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: H2 failed on the fresh coin universe
+
+One run on the 106 fresh coins (105 traded), all years: +5.3%/yr, Sharpe
+0.38, worst drawdown -29.6% (equal-weight hold -7.8%/yr, -92.8%); positive in
+3 of 7 years. Criteria 1 (Sharpe > 0.7) and 4 (4 of 7 years positive) failed.
+Single coins: median Sharpe 0.15, 56/105 profitable. The trend edge found on
+the 33 research coins (large, well-known coins chosen with hindsight) mostly
+doesn't carry over to the broad set of older altcoins; crash protection does.
+All historical tests are now used; successors are tested forward.
 
 ---
 

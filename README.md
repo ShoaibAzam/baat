@@ -884,8 +884,12 @@ in `experiments/hypotheses/`.
 | Worst drawdown | -16.3% | -18.0% | -12.4% |
 | Equal-weight hold, per year | +76% | +76% | -35% |
 
-All historical splits are now used; the next test of anything is forward
-(paper trading).
+**H2 (EMA 150 portfolio + 15% account volatility target): chosen on all
+years of the research coins (Sharpe 1.34), failed on 105 fresh coins chosen
+by rule (Sharpe 0.38, +5.3%/yr, worst drawdown -30% vs -93% for holding).**
+The edge found on large, well-known coins mostly doesn't carry over to the
+broad set of altcoins; the crash protection does. All historical tests are
+now used; the next test of anything is forward (paper trading).
 
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
