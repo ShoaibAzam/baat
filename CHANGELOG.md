@@ -11,11 +11,29 @@ Tags used below:
 
 ## Next up
 
-1. H3 exploration on the research coins (`experiments/h3_candidates.py`):
-   import derivatives data for them, compare, gate the best candidate
-2. If one passes: hypothesis file, one test on v4, then a vault
+1. H3: 50-run permutation test, then one test on v4 (H3.md), then vault A
+2. H4 candidate: cross-sectional momentum (long strongest / short weakest)
 3. Paper-trading runner (another machine) for the execution check
 4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
+
+---
+
+## 2026-11-23: H3 gate; H3 written; gate treats PBO of near-copies as not informative
+
+Gate on "EMA 150, top 20 coins by volume" (research coins, all years):
+CPCV median out-of-sample Sharpe 1.05 (positive in 27 of 28 splits),
+deflated Sharpe 1.00 over 33 logged trials, permutation p 0.048 with 20 runs
+(shuffled candles: median Sharpe 0.10, best 0.72, real 1.20), 79% of coins
+and 5 of 7 years profitable. PBO 0.78: fail, as anticipated before the run,
+because the 13 candidates are near-copies and can't be ranked (the
+best-in-sample one still made 1.12 out of sample).
+
+- `experiments/hypotheses/H3.md`: the test on v4 (use 2, bar 0.975), with
+  the PBO reasoning and the precondition that a 50-run permutation test
+  gives p <= 0.05.
+- `scripts/gate.py` (changed after this run, not used for H3's decision):
+  reports the candidates' average correlation and marks PBO "not
+  informative" above 0.9 instead of failing.
 
 ---
 

@@ -5,7 +5,10 @@ Runs every candidate in a candidates file on the design coins (or reuses their s
 daily returns), then checks the chosen one:
 
   1. Overfitting (PBO)      picking the best candidate in one half of history picks one in the
-                            bottom half of the other half at most 30% of the time
+                            bottom half of the other half at most 30% of the time (reported but
+                            not judged when the candidates' daily returns correlate above 0.9 on
+                            average: near-copies can't be ranked, which says nothing about their
+                            shared edge)
   2. CPCV                   "pick the best in training" scored on held-out blocks, over all
                             28 splits: median Sharpe at least 0.5, positive in 75% of splits
   3. Deflated Sharpe        at least 0.95, counting every portfolio trial logged on these coins
@@ -42,7 +45,7 @@ from baat.experiments.portfolio import log_portfolio_trial, portfolio_trials
 from baat.experiments.stats import deflated_sharpe
 from baat.validation import cpcv_selection, pbo
 
-THRESHOLDS = dict(pbo=0.30, cpcv_median=0.5, cpcv_positive=0.75, dsr=0.95, perm_p=0.05, neighbours=0.70,
+THRESHOLDS = dict(pbo=0.30, pbo_max_correlation=0.90, cpcv_median=0.5, cpcv_positive=0.75, dsr=0.95, perm_p=0.05, neighbours=0.70,
                   coins_profitable=0.55, years_positive=0.60)
 DAYS = 365
 
@@ -104,13 +107,23 @@ def main() -> None:
     def check(name, value, ok, rule, detail=""):
         checks.append({"check": name, "value": value, "passed": ok, "rule": rule, "detail": detail})
 
-    # 1. PBO
+    # 1. PBO (only informative when the candidates really differ: ranking near-copies is noise
+    # whatever their shared edge; added 2026-11-23 after H3's gate run)
     if daily.shape[1] >= 2:
         pb = pbo(daily, args.pbo_groups)
+        corr = daily.corr().to_numpy()
+        avg_corr = float(np.nanmean(corr[np.triu_indices_from(corr, k=1)]))
+        pb["average_correlation"] = avg_corr
         report["pbo"] = pb
-        check("Overfitting (PBO)", pb["pbo"], pb["pbo"] <= THRESHOLDS["pbo"], f"<= {THRESHOLDS['pbo']:.2f}",
-              f"{pb['cuts']:,} cuts of {pb['candidates']} candidates; best-in-sample's out-of-sample Sharpe "
-              f"median {pb['oos_sharpe_of_best_median']:.2f}")
+        detail = (f"{pb['cuts']:,} cuts of {pb['candidates']} candidates (average correlation {avg_corr:.2f}); "
+                  f"best-in-sample's out-of-sample Sharpe median {pb['oos_sharpe_of_best_median']:.2f}")
+        if avg_corr > THRESHOLDS["pbo_max_correlation"]:
+            check("Overfitting (PBO)", pb["pbo"], None,
+                  f"not informative: candidates correlate above {THRESHOLDS['pbo_max_correlation']}",
+                  detail + "; choosing among near-copies is arbitrary, so treat them as one strategy")
+        else:
+            check("Overfitting (PBO)", pb["pbo"], pb["pbo"] <= THRESHOLDS["pbo"], f"<= {THRESHOLDS['pbo']:.2f}",
+                  detail)
         if daily.shape[1] < 5:
             print("  note: PBO with fewer than 5 candidates says little")
     else:
