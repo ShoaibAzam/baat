@@ -50,6 +50,16 @@ DEFAULT_SPLITS = {
 }
 
 
+def read_symbols_file(path: Path) -> list[str]:
+    """Symbols from a universe file: first comma-separated column of each line, '#' comments skipped."""
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            out.append(line.split(",")[0].strip().upper())
+    return out
+
+
 def parse_splits(items) -> dict:
     out = {}
     for item in items:
@@ -89,7 +99,10 @@ def tf_minutes(tf: str) -> float:
 def main() -> None:
     setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--symbols", required=True, help="comma-separated, e.g. BTCUSDT,ETHUSDT,SOLUSDT")
+    p.add_argument("--symbols", help="comma-separated, e.g. BTCUSDT,ETHUSDT,SOLUSDT")
+    p.add_argument("--symbols-file", type=Path,
+                   help="a file with one symbol per line (first column; '#' lines ignored), e.g. "
+                        "experiments/universes/fresh_v4.txt")
     p.add_argument("--market", default="futures", choices=MARKETS,
                    help="futures: USDT perpetuals from 2020 incl. delisted coins; spot: from 2017-2020 depending on the coin")
     p.add_argument("--timeframe", default="1m",
@@ -111,7 +124,11 @@ def main() -> None:
                    help="don't add a .gitignore for the parquet files (they are usually too big for GitHub)")
     args = p.parse_args()
 
-    symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    if not args.symbols and not args.symbols_file:
+        raise SystemExit("give --symbols or --symbols-file")
+    symbols = [s.strip().upper() for s in (args.symbols or "").split(",") if s.strip()]
+    if args.symbols_file:
+        symbols += read_symbols_file(args.symbols_file)
     base = args.timeframe
     stored = ([t.strip() for t in args.timeframes.split(",") if t.strip()] if args.timeframes
               else [t for t in STORE if tf_minutes(t) >= tf_minutes(base)])

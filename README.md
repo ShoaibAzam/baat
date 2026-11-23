@@ -847,6 +847,16 @@ often 3x that for longs in bull markets. Funding is the cost that matters
 most for a long-only trend strategy; weekly portfolio rebalancing costs
 under 0.1%/yr.
 
+## Testing from here on
+
+All historical splits of the 33 research coins are now used. New ideas (H2)
+are designed on those 33 coins using all years, then tested **once** on the
+fresh coin universe in `experiments/universes/fresh_v4.txt` (106 coins never
+looked at, chosen by rule), and forward in paper trading.
+
+`python scripts/check_data_sources.py` checks which extra data sources answer
+from your machine; blocked ones are not used.
+
 ## Next steps
 
 1. A live-signal paper-trading runner (an exchange you can legitimately use):

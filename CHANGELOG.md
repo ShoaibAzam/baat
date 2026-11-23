@@ -11,15 +11,41 @@ Tags used below:
 
 ## Next up
 
-1. Decide the successor (H2) and how to test it forward: a live-signal
-   paper-trading runner is needed either way
-2. Still open: per-family entry studies, 5m check
+1. Owner runs scripts/check_data_sources.py and imports v4 (fresh universe)
+2. Build: funding/open-interest downloader for the usable sources; regime
+   switch + bear candidates + portfolio risk control (H2 design on 33 coins)
+3. Then flow/event ideas, Hyperliquid wallet study, paper runner
+4. Still open: per-family entry studies, 5m check
 2. Phase C: daily/weekly level awareness, range trading (regime-switched)
 3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
 4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: Fresh coin universe fixed; data-source check
+
+### Added
+- `experiments/universes/fresh_v4.txt`: every USDT perpetual in the dataset
+  listed by 2021-12-31, minus the 33 coins already used and non-coin tickers
+  (106 coins, 35 later delisted). Chosen by rule before any H2 work and not
+  looked at; H2 is designed on the 33 v3 coins and tested once on these.
+- `scripts/check_data_sources.py`: one read-only request per candidate data
+  source (Bybit, OKX, Bitget, Kraken Futures, Hyperliquid, Coinalyze, Tardis,
+  Deribit, Yahoo CME futures) and whether it's usable from this machine.
+- `import_hf_klines.py --symbols-file`.
+
+### Plan (agreed)
+1. Data: v4 (fresh universe, 15m base), funding/open interest from public
+   APIs that answer from the owner's location, CME candles, event calendars.
+2. Bull/bear regime switch (BTC vs its n-day EMA), bear-strategy candidates,
+   portfolio-level risk control, designed on the 33 coins with all years.
+3. Flow/event ideas: sweeps of major levels, weekly/monthly opens,
+   liquidation-wick reversals, funding crowding, BTC-leads-alts.
+4. Hyperliquid wallet study (public data).
+5. Paper-trading runner, alongside.
 
 ---
 
