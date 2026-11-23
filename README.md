@@ -999,6 +999,11 @@ v4:** Sharpe 0.01, -1.2%/yr, worst drawdown -27% vs -98% for holding. v4
 lacks the market leaders by construction, so the trend edge does not hold
 on second-tier altcoins.
 
+**H4 exploration (cross-sectional momentum, research coins):** long the
+strongest / short the weakest coins did not work: best Sharpe 0.47 (14-day),
+the 30-day base 0.08 with a -45% worst drawdown, and every long-short version
+lost in bear markets (momentum crashes when shorted losers rebound).
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,

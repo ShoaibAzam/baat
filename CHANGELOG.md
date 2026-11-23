@@ -11,11 +11,25 @@ Tags used below:
 
 ## Next up
 
-1. H4 candidate: cross-sectional momentum (long strongest / short weakest),
-   a different source of return that could profit from decaying altcoins
-2. Funding carry (H5); then combining edges that pass
+1. Funding carry (H5) on the research coins (needs v3spot import)
+2. Liquidation-flush entry study (goal 2); trend on leaders chosen by rule (vault A)
 3. Paper-trading runner (another machine) for the execution check
 4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
+
+---
+
+## 2026-11-23: H4 exploration: cross-sectional momentum fails on the research coins
+
+10 candidates, 33 research coins, all years, 20% account volatility target.
+Best: 14-day lookback +8.5%/yr, Sharpe 0.47, worst drawdown -25.5%; top 20 by
+volume 0.43. The base 30-day version: -0.9%/yr, Sharpe 0.08, worst drawdown
+-45.5%; 60 / 90 days -0.19 / -0.02; skip-7-days, monthly and no-vol-target
+versions negative. Neighbouring settings disagree (noise). In bear markets
+(BTC below its 200-day average) every long-short version lost (Sharpe -0.3 to
+-1.4), the opposite of what it was meant to add: when the market rebounds,
+the shorted losers rally hardest (the documented "momentum crash"). 2026:
+-20% to -44% for all. Bad-luck 10-year worst losses -58% to -95%. Nothing
+reaches the gate; v4 is not spent on it. Caveat: 33 coins give ~6 per side.
 
 ---
 
