@@ -48,6 +48,8 @@ def main() -> None:
     p.add_argument("--pick", required=True, help="candidate name (as in the hypothesis file)")
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    p.add_argument("--resume-crashed", action="store_true",
+                   help="re-run a test whose earlier run crashed before recording a result (same use)")
     p.add_argument("--allow-uncommitted", action="store_true", help=argparse.SUPPRESS)   # tests only
     args = p.parse_args()
 
@@ -71,12 +73,15 @@ def main() -> None:
                          f"so the record shows the criteria were fixed before the test.")
     cands, _ = load_candidates(args.candidates)
     cand = find_candidate(cands, args.pick)
-    nu = next_use(args.test_set)
+    nu = None if args.resume_crashed else next_use(args.test_set)
     symbols = read_universe(ts["universe"])
 
     print(f"Test set {args.test_set}: {ts.get('description', '')}")
     print(f"  data {ts['version']}, {len(symbols)} coins ({ts['universe']}), split {ts['split']}")
-    print(f"  use {nu['use']} of {ts['max_uses']}: needs a probabilistic Sharpe of at least {nu['required_psr']:.3f}")
+    if nu:
+        print(f"  use {nu['use']} of {ts['max_uses']}: needs a probabilistic Sharpe of at least {nu['required_psr']:.3f}")
+    else:
+        print("  resuming a run that crashed before any result (same use, same bar)")
     print(f"Hypothesis {hyp_rel} (commit {commit or '?'})")
     print(f"Candidate: {cand['name']}")
     print("Criteria: " + "; ".join(f"{k} {v}" for k, v in criteria.items()))
@@ -87,7 +92,7 @@ def main() -> None:
 
     settings = {"candidates": str(args.candidates), "pick": cand["name"], "version": ts["version"],
                 "split": ts["split"], "coins": len(symbols), "hypothesis_commit": commit}
-    entry = open_test(args.test_set, hyp_rel, cand["name"], settings)
+    entry = open_test(args.test_set, hyp_rel, cand["name"], settings, resume=args.resume_crashed)
     os.environ[OPEN_ENV] = args.test_set          # opens the guarded data, for this run (and its workers) only
     print(f"\nRecorded as use {entry['use']} of {args.test_set}. Running ...", flush=True)
     res = run_candidate(cand, symbols, ts["version"], split=ts["split"], jobs=args.jobs)

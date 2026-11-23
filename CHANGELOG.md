@@ -20,6 +20,19 @@ Tags used below:
 
 ---
 
+## 2026-11-24: Fix: vault A run crashed on guarded funding; resuming crashed tests
+
+The first H6 run on vault A stopped while loading data, before computing
+anything: some vault A coins (NEO, ATOM, ...) are also v4 coins, and loading
+their funding (derivatives data, which starts in 2020, after vault A ends)
+hit the v4 guard. Portfolio and carry runs now treat another test set's
+guarded funding as missing and charge the flat rate (identical for vault A,
+which predates all funding data). `test_hypothesis.py --resume-crashed`
+re-runs a test whose "opened" entry has no result yet (adds a "resumed"
+line; same use, same bar; refused once a result exists).
+
+---
+
 ## 2026-11-24: H6 written: test on vault A despite the gate fail (owner's decision)
 
 `experiments/hypotheses/H6.md`: "EMA 150, top 5 by volume", one test on

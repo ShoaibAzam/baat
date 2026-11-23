@@ -163,12 +163,29 @@ def _append(entry: dict, path: Path | None = None) -> None:
 
 
 def open_test(test_set: str, hypothesis: str, candidate: str, settings: dict | None = None,
-              path: Path | None = None) -> dict:
+              path: Path | None = None, resume: bool = False) -> dict:
     """Record that ``test_set`` is opened for ``hypothesis`` and return the entry (with use and alpha).
 
-    Refuses a test set that is used up, or a hypothesis already tested on it.
+    Refuses a test set that is used up, or a hypothesis already tested on it. With ``resume``,
+    re-runs a test whose earlier run crashed before recording any result (its "opened" entry has
+    no "result"): a "resumed" line is added and the same use continues; nothing new is spent.
     """
     entries = ledger_entries(path)
+    if resume:
+        opened = [e for e in entries if e.get("event") == "opened" and e.get("test_set") == test_set
+                  and e.get("hypothesis") == hypothesis]
+        done = [e for e in entries if e.get("event") == "result" and e.get("test_set") == test_set
+                and e.get("hypothesis") == hypothesis]
+        if not opened:
+            raise SealedDataError(f"nothing to resume: {hypothesis} was never opened on {test_set}")
+        if done:
+            raise SealedDataError(f"{hypothesis} already has a result on {test_set}; it can't be re-run")
+        if opened[-1].get("candidate") != candidate:
+            raise SealedDataError(f"the crashed run was for candidate {opened[-1].get('candidate')!r}, "
+                                  f"not {candidate!r}")
+        entry = {**opened[-1], "event": "resumed", "time": _now(), "settings": settings or {}}
+        _append(entry, path)
+        return entry
     for e in entries:
         if e.get("event") == "opened" and e.get("test_set") == test_set and e.get("hypothesis") == hypothesis:
             raise SealedDataError(f"{hypothesis} was already tested on {test_set} ({e.get('time')}); "

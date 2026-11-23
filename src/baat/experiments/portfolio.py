@@ -101,10 +101,13 @@ def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, 
     comps = factory if isinstance(factory, (list, tuple)) else [(factory, params)]
     fund = None
     if real_funding:
+        from ..validation.ledger import SealedDataError
         try:
             from ..data.derivs import load_funding
             fund = load_funding(sym)["funding_rate"]
-        except FileNotFoundError:
+        except (FileNotFoundError, SealedDataError):
+            # SealedDataError: the coin's funding belongs to another, closed test set (e.g. a
+            # vault A coin that is also a v4 coin); use the flat rate instead of opening it
             fund = None
     cm = costs if isinstance(costs, CostModel) else PROFILES[costs]
     cache = FeatureCache(df, symbol=sym)

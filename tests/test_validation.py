@@ -286,3 +286,31 @@ def test_project_test_sets_and_universes_are_consistent():
     for b in batches:
         assert not b & (research | fresh) and len(b) == 86
     assert "BTCUSDT" in L.read_universe("experiments/universes/vault_a.txt")
+
+
+def test_resume_only_after_a_crash_without_result(testsets):
+    e = L.open_test("vault", "H20.md", "cand")
+    r = L.open_test("vault", "H20.md", "cand", resume=True)           # crashed: no result yet
+    assert r["event"] == "resumed" and r["use"] == e["use"] and L.uses("vault") == 1
+    with pytest.raises(SealedDataError):
+        L.open_test("vault", "H20.md", "other", resume=True)          # must be the same candidate
+    L.record_result("vault", 1, "H20.md", True, {}, [])
+    with pytest.raises(SealedDataError):
+        L.open_test("vault", "H20.md", "cand", resume=True)           # has a result: final
+    with pytest.raises(SealedDataError):
+        L.open_test("reuse", "H21.md", "cand", resume=True)           # never opened
+
+
+def test_portfolio_uses_flat_funding_for_coins_of_another_closed_test_set(testsets, monkeypatch):
+    from baat.experiments.portfolio import coin_returns
+    frames = {"AAAUSDT": make_candles(n=24 * 300, freq="1h", seed=5, start="2021-01-01")}
+    write_reference(frames, "vfree", {"all": ("2021-01-01", "2022-01-01")}, timeframes=("1h", "4h", "1d"),
+                    base_timeframe="1h", local_only=True, root=testsets, log=lambda *_: None)
+    monkeypatch.setenv("BAAT_DATA_DIR", str(testsets))
+    (testsets / "derivs").mkdir(exist_ok=True)
+    t = pd.date_range("2021-01-01", periods=10, freq="8h", tz="UTC")
+    pd.DataFrame({"funding_rate": 0.001}, index=t.rename("time")).to_parquet(testsets / "derivs" / "AAAUSDT_funding.parquet")
+    # AAAUSDT is a guarded coin of test set "reuse"; a run on another data set must not open it
+    out = coin_returns("AAAUSDT", LIBRARY["trend_finalist"], {"system": "ema100"}, "4h", "vfree", "all", None,
+                       "binance_usdm", 200, 40, None, None, real_funding=True)
+    assert "skip" not in out and out["real_funding"] is False

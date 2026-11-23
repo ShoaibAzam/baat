@@ -44,12 +44,13 @@ def load_funding_any(symbol: str, version: str | None) -> pd.Series | None:
     with the payment interval in hours as ``.attrs["hours"]``. From data/derivs, else the reference
     set's ``{symbol}-funding.parquet``; None if neither has it."""
     from ..data import derivs
+    from ..validation.ledger import SealedDataError
     try:
         f = derivs.load_funding(symbol)
         s = f["funding_rate"].astype(float)
         s.attrs["hours"] = f["interval_hours"].fillna(8) if "interval_hours" in f else pd.Series(8.0, index=f.index)
         return s
-    except FileNotFoundError:
+    except (FileNotFoundError, SealedDataError):
         pass
     from ..data.reference import reference_dir
     from ..validation.ledger import check_version_open
