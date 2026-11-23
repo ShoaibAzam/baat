@@ -84,6 +84,11 @@ def main() -> None:
                       "typical worst loss (10y)": dr["typical"], "bad-luck worst loss (1 in 10)": dr["bad"],
                       "size for goal 1": g["scale"], "per year at that size": g["cagr"],
                       "goal 1 (+20%/yr)": "yes" if g["cagr"] >= 0.20 else "no", "capped": g["capped"]})
+        if "carry" in res.stats:
+            k = res.stats["carry"]
+            print(f"    held {k['average_coins_held']:.1f} coins on average; squeeze days {k['squeeze_days']} "
+                  f"(perp rose more than {1 / k['leverage'] - 0.05:.0%} in a day while held); negative-funding "
+                  f"days {k['negative_funding_days']} of {k['held_coin_days']} held coin-days", flush=True)
         yearly[c["name"]] = res.yearly["strategy"]
         if len(res.regime):
             regimes[c["name"]] = res.regime.set_index("market")["strategy Sharpe"]
