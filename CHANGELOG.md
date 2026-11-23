@@ -25,6 +25,20 @@ Tags used below:
 
 ---
 
+## 2026-11-23: H2 design round 1 results; selection rule fixed
+
+On the 33 research coins, all years, real funding (details in
+experiments/hypotheses/H2.md): no candidate clearly beat H1b (Sharpe 1.24,
++24%/yr, worst drawdown -21.7%). Cash in bear markets cut bear-year losses
+but missed recoveries (2023 +29% vs +50%); bear trend shorts made 2022 +24%
+but lost in the choppy 2025 decline; flush buys (price/volume proxy) did
+almost nothing; a volatility target raised Sharpe to 1.33 but deepened the
+drawdown to -30%. Differences are within noise. The H2 selection rule is
+written down before round 2 (3 more candidates: scale-down-only overlays and
+a 15% target).
+
+---
+
 ## 2026-11-23: Step 2: real funding, BTC regime switch, bear candidates, portfolio risk control
 
 ### Added

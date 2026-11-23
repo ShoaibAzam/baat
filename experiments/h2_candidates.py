@@ -38,3 +38,16 @@ CANDIDATES = [
          components=[comp("bull_ema150", regime_ema=100), comp("bear_shorts", regime_ema=100)],
          overlay=dict(target_vol=0.20)),
 ]
+
+# Round 2 (added after round 1, before running it): overlays that only scale down
+# (cap 1x: cut risk when volatility is high, never lever up), and a lower target.
+# Names start with "R2:" so they can be run alone with --only "R2:".
+CANDIDATES += [
+    dict(name="R2: H1b + scale-down-only volatility target 20%", components=[EMA150],
+         overlay=dict(target_vol=0.20, max_scale=1.0)),
+    dict(name="R2: Bull + bear shorts (100) + scale-down-only volatility target 20%",
+         components=[comp("bull_ema150", regime_ema=100), comp("bear_shorts", regime_ema=100)],
+         overlay=dict(target_vol=0.20, max_scale=1.0)),
+    dict(name="R2: H1b + portfolio volatility target 15%", components=[EMA150],
+         overlay=dict(target_vol=0.15)),
+]
