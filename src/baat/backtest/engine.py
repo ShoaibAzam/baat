@@ -49,6 +49,23 @@ def _funding_counts(index: pd.DatetimeIndex, hours: int) -> np.ndarray:
     return ((end - 1) // f - (t - 1) // f).astype(int)
 
 
+def _real_funding(index: pd.DatetimeIndex, funding: pd.Series | None, hours: int):
+    """Per candle: sum of real funding rates paid inside it, and whether real data covers the candle."""
+    n = len(index)
+    if funding is None or not len(funding):
+        return np.zeros(n), np.zeros(n, bool)
+    f = funding.dropna().sort_index()
+    t = index.as_unit("ns").asi8
+    ft = pd.DatetimeIndex(f.index).as_unit("ns").asi8
+    pos = np.searchsorted(t, ft, side="right") - 1
+    ok = pos >= 0
+    out = np.zeros(n)
+    np.add.at(out, pos[ok], f.to_numpy(float)[ok])
+    lo, hi = ft.min(), ft.max() + np.int64(hours * 3600 * 10**9)
+    cov = (t >= lo) & (t < hi)
+    return np.where(cov, out, 0.0), cov
+
+
 def risk_atr(df: pd.DataFrame, risk) -> np.ndarray:
     """ATR for the risk rules: on the strategy's candles, or on ``risk.atr_tf``.
 
@@ -70,12 +87,17 @@ def run_backtest(
     initial_cash: float = 10_000.0,
     direction: str = "both",
     start=None,
+    funding: pd.Series | None = None,
 ) -> BacktestResult:
     """Simulate ``strategy`` on ``df`` with one position at a time.
 
     direction : "both", "long" or "short" (which entry signals are taken).
     start : first candle that may trade (open time); earlier candles only
         warm up indicators. Default: the first candle.
+    funding : optional real funding history (rate per payment, indexed by
+        payment time). Inside its date range, each position pays (longs) or
+        receives (shorts) the actual rates of the payments it was open for
+        (negative rates reverse that); outside it, ``costs.funding_rate`` applies.
 
     Order of events in each candle:
 
@@ -119,6 +141,8 @@ def run_backtest(
     ann_vol = (np.log(df["close"]).diff().rolling(risk.vol_lookback).std()
                * np.sqrt(bars_per_year)).to_numpy()
     fund_n = _funding_counts(df.index, costs.funding_hours) if costs.funding_rate else np.zeros(len(df), int)
+    real_sum, real_cov = _real_funding(df.index, funding, costs.funding_hours)
+    fund_n = np.where(real_cov, 0, fund_n)          # inside the real data's range, only real payments count
     days = df.index.normalize().asi8
     n = len(df)
     first = start_position(df, start)
@@ -262,6 +286,10 @@ def run_backtest(
             amount = pos["qty"] * o[i] * costs.funding_rate * fund_n[i]
             if costs.funding_mode == "signed":
                 amount *= pos["side"]
+            balance -= amount
+            pos["funding"] += amount
+        if pos is not None and real_sum[i] != 0.0:
+            amount = pos["qty"] * o[i] * real_sum[i] * pos["side"]     # longs pay positive rates, shorts receive
             balance -= amount
             pos["funding"] += amount
 

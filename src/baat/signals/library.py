@@ -477,6 +477,73 @@ def range_trade(level_tf: str = "1d", lookback: int = 365, top: int = 6, near_at
     )
 
 
+def trend_short(length: int = 100, slope_bars: int = 5) -> RuleStrategy:
+    """The EMA trend rule's short side only: short while the close is below a falling EMA; exit above it."""
+    from dataclasses import replace
+
+    s = ema_trend(length=length, slope_bars=slope_bars)
+    s = replace(s, long_entry=None, long_exit=None, params=dict(s.params))
+    s.name = f"trend_short_{length}_{slope_bars}"
+    return s
+
+
+def flush_buy(min_range_atr: float = 2.5, volume_mult: float = 2.0, exit_ema: int = 20) -> RuleStrategy:
+    """Buy a forced-selling flush that was bought back (``flush_candle``); exit when the close gets back
+    above its ``exit_ema`` EMA (the bounce), or at the stop. Long only."""
+    from .conditions import flush_candle
+
+    return RuleStrategy(
+        long_entry=flush_candle(min_range_atr, 0.6, volume_mult), long_exit=close > ind("ema", length=exit_ema),
+        name=f"flush_buy_{min_range_atr:g}_{volume_mult:g}", notes="liquidation-wick reversal (price/volume proxy)",
+        params=dict(min_range_atr=min_range_atr, volume_mult=volume_mult, exit_ema=exit_ema),
+        default_risk=TREND_RISK,
+    )
+
+
+def regime_gate(strategy: RuleStrategy, regime: str = "bull", ema_days: int = 100,
+                version: str | None = None) -> RuleStrategy:
+    """Trade ``strategy`` only in one BTC regime: entries need it, and positions close when it ends.
+
+    regime "bull": BTC's daily close above its ``ema_days`` EMA; "bear": below.
+    """
+    from dataclasses import replace
+
+    from .conditions import btc_bear, btc_bull, btc_regime
+
+    on = btc_bull(ema_days, version) if regime == "bull" else btc_bear(ema_days, version)
+    r = btc_regime(ema_days, version)
+    ended = r.crosses_below(0.5) if regime == "bull" else r.crosses_above(0.5)
+    s = replace(strategy, params=dict(strategy.params))
+    for side in ("long", "short"):
+        entry, exit_ = getattr(s, f"{side}_entry"), getattr(s, f"{side}_exit")
+        if entry is not None:
+            setattr(s, f"{side}_entry", entry & on)
+            setattr(s, f"{side}_exit", (exit_ | ended) if exit_ is not None else ended)
+    s.name = f"{strategy.name}@{regime}{ema_days}"
+    s.params = {**s.params, "regime": regime, "regime_ema": ema_days}
+    return s
+
+
+REGIME_COMPONENTS = ("bull_ema150", "bear_shorts", "bear_flush")
+
+
+def regime_component(component: str = "bull_ema150", regime_ema: int = 100, version: str | None = None,
+                     **kw) -> RuleStrategy:
+    """One building block of a bull/bear system, gated by the BTC regime (for portfolios of components).
+
+      bull_ema150   EMA 150 trend longs (H1b's rule) while BTC is above its ``regime_ema``-day EMA
+      bear_shorts   EMA 100 trend shorts while BTC is below it
+      bear_flush    flush (liquidation-wick) buys while BTC is below it
+    """
+    if component == "bull_ema150":
+        return regime_gate(trend_finalist(system="ema150"), "bull", regime_ema, version)
+    if component == "bear_shorts":
+        return regime_gate(trend_short(**kw), "bear", regime_ema, version)
+    if component == "bear_flush":
+        return regime_gate(flush_buy(**kw), "bear", regime_ema, version)
+    raise ValueError(f"component must be one of {REGIME_COMPONENTS}")
+
+
 FINALIST_SYSTEMS = ("ema100", "ema150", "ema200", "ema100_conf", "ema100_ma200", "ema100_pshort", "donchian")
 
 
@@ -539,6 +606,9 @@ LIBRARY = {
     "pattern_trend": pattern_trend,
     "trend_finalist": trend_finalist,
     "range_trade": range_trade,
+    "trend_short": trend_short,
+    "flush_buy": flush_buy,
+    "regime_component": regime_component,
     "mtf_confluence": mtf_confluence,
     "pattern_breakout": pattern_breakout,
     "donchian_breakout": donchian_breakout,

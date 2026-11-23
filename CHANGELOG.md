@@ -11,7 +11,7 @@ Tags used below:
 
 ## Next up
 
-1. Owner imports v4 (fresh universe), the derivatives data and the market extras
+1. Owner runs the H2 candidates comparison (33 research coins, all years, real funding)
 2. Build: funding/open-interest downloader for the usable sources; regime
    switch + bear candidates + portfolio risk control (H2 design on 33 coins)
 3. Then flow/event ideas, Hyperliquid wallet study, paper runner
@@ -22,6 +22,27 @@ Tags used below:
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: Step 2: real funding, BTC regime switch, bear candidates, portfolio risk control
+
+### Added
+- Engine: `run_backtest(..., funding=series)`: real funding per payment while a
+  position is open (longs pay positive rates, shorts receive; flat rate outside
+  the data's range). Portfolio `real_funding=True` loads each coin's series.
+- `btc_regime`, `btc_bull`, `btc_bear` conditions; `regime_gate` and
+  `regime_component` (bull_ema150, bear_shorts, bear_flush); `trend_short`,
+  `flush_buy` strategies and the `flush_candle` condition.
+- Portfolios of components per coin, and an account-level volatility target
+  (`vol_overlay`).
+- `experiments/h2_candidates.py` (8 candidates, fixed before running) and
+  `scripts/compare_portfolios.py` (one account per candidate, side by side:
+  all years, each calendar year, bull/bear market).
+
+### Fixed (before any run)
+- Regime components read BTC from the run's own reference set (they would
+  otherwise have used the default, v1, which only covers 2025).
 
 ---
 

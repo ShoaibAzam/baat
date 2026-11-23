@@ -62,6 +62,8 @@ def main() -> None:
     p.add_argument("--vol-target", type=float, help="change the strategy's per-position volatility target (e.g. 0.25)")
     p.add_argument("--budget", type=float, default=10_000)
     p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--real-funding", action="store_true",
+                   help="charge each coin's actual funding where data/derivs has it (scripts/import_derivs.py)")
     p.add_argument("--rebalance", default="weekly", choices=["daily", "weekly", "monthly"],
                    help="how often the coins' shares are reset to equal (default weekly)")
     p.add_argument("--taker-fee", type=float, help="fee for market/stop orders, fraction (default 0.0005)")
@@ -92,7 +94,7 @@ def main() -> None:
           f"{costs.funding_rate:.3%} per 8h on every position; rebalancing {args.rebalance}")
     res = run_portfolio(symbols, factory, params, tf=args.tf, version=args.version, split=args.split, risk=risk,
                         warmup_days=args.warmup_days, start=args.start, end=args.end, jobs=args.jobs,
-                        costs=costs, rebalance=args.rebalance)
+                        costs=costs, rebalance=args.rebalance, real_funding=args.real_funding)
     s, h, b = res.stats["strategy"], res.stats["hold"], res.stats.get("btc", {})
     print(f"{len(res.coins)} coins traded, {res.portfolio.index[0]:%Y-%m-%d} to {res.portfolio.index[-1]:%Y-%m-%d} "
           f"({s['years']:.1f} years); coins trading at once: {int(res.active.min())}-{int(res.active.max())}; "

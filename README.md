@@ -794,6 +794,27 @@ resized part of open positions; `daily` is the frictionless ideal plus
 costs. `--taker-fee`, `--slippage` and `--funding` (per 8 hours) stress the
 cost assumptions; the output shows fees, funding and rebalancing per year.
 
+### Bull/bear regime switching (H2 candidates)
+
+```bash
+python scripts/compare_portfolios.py experiments/h2_candidates.py --version v3 --symbols-file experiments/universes/research_v3.txt --jobs 8
+```
+
+- `btc_regime(ema_days)`, `btc_bull`, `btc_bear`: BTC's daily close above /
+  below its n-day EMA (closed daily candles only), usable on any coin.
+- `regime_gate(strategy, "bull" | "bear", ema_days)`: entries only in that
+  regime, positions closed when it ends. `regime_component` builds the
+  pieces: `bull_ema150` (H1b's rule), `bear_shorts` (EMA trend shorts),
+  `bear_flush` (buying liquidation-style flushes: wide-range candle closing
+  near its high on heavy volume).
+- A portfolio candidate is a list of components per coin (their returns add
+  up; they trade at different times) plus an optional account-level
+  volatility target (`overlay=dict(target_vol=0.20)`: scale by past realised
+  volatility, capped at 2x, costs on resizing).
+- Real funding: `run_backtest(..., funding=series)` charges/credits the actual
+  rates while a position is open (flat rate outside the data's range);
+  `compare_portfolios.py` uses it by default, `portfolio.py --real-funding`.
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on

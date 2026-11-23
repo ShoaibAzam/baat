@@ -81,3 +81,33 @@ def test_combine_rebalancing_and_costs():
     late["C"] = [np.nan] * 3 + [0.5] + [0.0] * 10
     lw, _ = combine(late, None, "weekly", 0.0)
     assert lw.iloc[3] == pytest.approx(0.0)
+
+
+def test_regime_components_and_real_funding(refset, monkeypatch):
+    monkeypatch.setenv("BAAT_DATA_DIR", str(refset))
+    monkeypatch.delenv("BAAT_REFERENCE_VERSION", raising=False)
+    from baat.signals import conditions
+    conditions._BTC_CACHE.clear()
+    comps = [(LIBRARY["regime_component"], {"component": "bull_ema150", "regime_ema": 30}),
+             (LIBRARY["regime_component"], {"component": "bear_shorts", "regime_ema": 30})]
+    res = run_portfolio(["AAAUSDT", "BBBUSDT"], comps, tf="4h", version="vp", warmup_days=40, progress=None)
+    assert len(res.coins) == 2 and res.coins["trades"].sum() > 0       # the regime came from "vp", not v1
+    one = run_portfolio(["AAAUSDT", "BBBUSDT"], comps[:1], tf="4h", version="vp", warmup_days=40, progress=None)
+    assert res.coins["trades"].sum() >= one.coins["trades"].sum()
+    ov = run_portfolio(["AAAUSDT", "BBBUSDT"], comps[:1], tf="4h", version="vp", warmup_days=40, progress=None,
+                       overlay={"target_vol": 0.10, "lookback": 20})
+    assert ov.scale is not None and ov.stats["overlay"]["max_scale_used"] <= 2.0
+
+
+def test_btc_regime_has_no_look_ahead(monkeypatch):
+    from baat.signals import FeatureCache, conditions
+    days = pd.date_range("2024-01-01", periods=60, freq="D", tz="UTC")
+    btc = pd.Series(np.r_[np.linspace(100, 200, 30), np.linspace(200, 50, 30)], index=days)
+    monkeypatch.setitem(conditions._BTC_CACHE, "fake", btc)
+    df = make_candles(n=24 * 60, freq="1h", seed=2, start="2024-01-01")
+    r = conditions.btc_regime(5, version="fake").evaluate(FeatureCache(df))
+    # the value on any hour of day D may only depend on daily closes up to day D-1:
+    # on the last hour of day D it reflects day D's close (that candle closes then)
+    day31 = r[(r.index >= days[31]) & (r.index < days[32])]
+    up_after_30 = float(btc.iloc[30] > btc.ewm(span=5, adjust=False).mean().iloc[30])
+    assert day31.iloc[0] == up_after_30

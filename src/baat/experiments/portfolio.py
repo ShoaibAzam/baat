@@ -66,35 +66,87 @@ def daily_exposure(trades: pd.DataFrame, equity: pd.Series, days: pd.DatetimeInd
     return out
 
 
+def _accepts(fn, name: str) -> bool:
+    import inspect
+    try:
+        return name in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def coin_returns(sym: str, factory, params: dict, tf: str, version: str | None, split: str, risk: Risk | None,
-                 costs, warmup: int, warmup_days: float, start: str | None, end: str | None) -> dict:
-    """One coin: daily strategy returns and daily buy-and-hold returns over its evaluation window."""
+                 costs, warmup: int, warmup_days: float, start: str | None, end: str | None,
+                 real_funding: bool = False) -> dict:
+    """One coin: daily strategy returns and daily buy-and-hold returns over its evaluation window.
+
+    ``factory`` may also be a list of ``(factory, params)`` components (e.g. a bull and a bear
+    system gated by the BTC regime): each runs on the coin's full capital share and their daily
+    returns add up (they are meant to be active at different times).
+    With ``real_funding``, positions pay/receive the coin's actual funding where
+    ``baat.data.derivs`` has it (flat rate elsewhere).
+    """
     try:
         df, begin = _window(sym, tf, version, split, warmup, warmup_days, start, end)
     except (FileNotFoundError, KeyError, ValueError) as e:
         return {"symbol": sym, "skip": str(e)}
     if len(df) - begin < 10:
         return {"symbol": sym, "skip": "not enough data in the window"}
-    strat = factory(**params)
-    sig = strat.signals(df, FeatureCache(df)) if isinstance(strat, RuleStrategy) else strat.signals(df)
-
-    class Pre:                       # signals computed once, reused by the engine
-        name = strat.name
-
-        def signals(self, d):
-            return sig.loc[d.index]
-
-    r = risk or getattr(strat, "default_risk", None) or Risk()
+    comps = factory if isinstance(factory, (list, tuple)) else [(factory, params)]
+    fund = None
+    if real_funding:
+        try:
+            from ..data.derivs import load_funding
+            fund = load_funding(sym)["funding_rate"]
+        except FileNotFoundError:
+            fund = None
     cm = costs if isinstance(costs, CostModel) else PROFILES[costs]
-    res = run_backtest(df, Pre(), risk=r, costs=cm, initial_cash=10_000.0, start=df.index[begin])
-    eq = res.equity.resample("1D").last().dropna()
+    cache = FeatureCache(df)
+    daily, expo, trades, fees, funding = None, None, 0, 0.0, 0.0
+    for fac, prm in comps:
+        prm = dict(prm or {})
+        if "version" not in prm and _accepts(fac, "version"):
+            prm["version"] = version          # e.g. the BTC regime reads BTC from the same reference set
+        strat = fac(**prm)
+        sig = strat.signals(df, cache) if isinstance(strat, RuleStrategy) else strat.signals(df)
+
+        class Pre:                       # signals computed once, reused by the engine
+            name = strat.name
+
+            def signals(self, d, _sig=sig):
+                return _sig.loc[d.index]
+
+        r = risk or getattr(strat, "default_risk", None) or Risk()
+        res = run_backtest(df, Pre(), risk=r, costs=cm, initial_cash=10_000.0, start=df.index[begin],
+                           funding=fund)
+        eq = res.equity.resample("1D").last().dropna()
+        d = eq.pct_change(fill_method=None).dropna()
+        e = daily_exposure(res.trades, res.equity, d.index)
+        daily = d if daily is None else daily.add(d, fill_value=0.0)
+        expo = e if expo is None else expo.add(e, fill_value=0.0)
+        m = res.metrics
+        trades, fees, funding = trades + m["trades"], fees + m["fees"], funding + m["funding"]
     px = df["close"][df.index >= df.index[begin]].resample("1D").last().dropna()
-    strat_d = eq.pct_change(fill_method=None).dropna()
-    m = res.metrics
-    return {"symbol": sym, "strategy": strat_d, "hold": px.pct_change(fill_method=None).dropna(),
-            "exposure": daily_exposure(res.trades, res.equity, strat_d.index),
-            "trades": m["trades"], "total_return": m["total_return"], "fees": m["fees"], "funding": m["funding"],
+    return {"symbol": sym, "strategy": daily, "hold": px.pct_change(fill_method=None).dropna(),
+            "exposure": expo, "trades": trades, "total_return": float((1 + daily).prod() - 1),
+            "fees": fees, "funding": funding, "real_funding": fund is not None,
             "start": df.index[begin], "end": df.index[-1]}
+
+
+def vol_overlay(daily: pd.Series, target_vol: float, lookback: int = 60, max_scale: float = 2.0,
+                exposure: pd.Series | None = None, cost: float = 0.0) -> tuple[pd.Series, pd.Series]:
+    """Scale the whole account to a target volatility, using only past returns.
+
+    Each day's scale = target / (realised volatility over the previous ``lookback`` days),
+    capped at ``max_scale`` (1 until enough history). Changing the scale resizes open
+    positions, costing ``cost`` on the change times the account's position size
+    (``exposure``, as a fraction of capital). Returns (scaled daily returns, scale).
+    """
+    realised = daily.rolling(lookback, min_periods=lookback).std().shift(1) * np.sqrt(DAYS)
+    scale = (target_vol / realised).clip(upper=max_scale).fillna(1.0)
+    out = daily * scale
+    if cost and exposure is not None:
+        out = out - scale.diff().abs().fillna(0.0) * exposure.reindex(daily.index).fillna(0.0) * cost
+    return out, scale
 
 
 def combine(daily: pd.DataFrame, exposure: pd.DataFrame | None = None, rebalance: str = "daily",
@@ -162,16 +214,18 @@ class PortfolioResult:
     correlation: float           # average pairwise correlation of the coins' strategy returns
     active: pd.Series            # coins trading each day
     skipped: list
+    scale: pd.Series | None = None   # account scale from the volatility overlay, if used
 
 
 def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", version: str | None = None,
                   split: str = "train", risk: Risk | None = None, costs="binance_usdm", warmup: int = 200,
                   warmup_days: float = 210, start: str | None = None, end: str | None = None, jobs: int = 1,
                   rebalance: str = "daily", rebalance_cost: float | None = None,
+                  real_funding: bool = False, overlay: dict | None = None,
                   progress=print) -> PortfolioResult:
     say = progress or (lambda *_: None)
     params = params or {}
-    args = (factory, params, tf, version, split, risk, costs, warmup, warmup_days, start, end)
+    args = (factory, params, tf, version, split, risk, costs, warmup, warmup_days, start, end, real_funding)
     if jobs > 1 and len(symbols) > 1:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
@@ -193,6 +247,10 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
     rc = (cm.taker_fee + cm.slippage) if rebalance_cost is None else rebalance_cost
     port, reb_cost = combine(daily, expo, rebalance, rc)
     gross, _ = combine(daily, None, rebalance, 0.0)
+    scale = None
+    if overlay:
+        acct_expo = expo.where(daily.notna()).mean(axis=1)
+        port, scale = vol_overlay(port, exposure=acct_expo, cost=rc, **overlay)
     hold = hold_d.mean(axis=1, skipna=True)
     btc = hold_d["BTCUSDT"].dropna() if "BTCUSDT" in hold_d else pd.Series(dtype=float)
     if btc.empty:
@@ -250,8 +308,11 @@ def run_portfolio(symbols, factory, params: dict | None = None, tf: str = "4h", 
         "return": o["total_return"], "sharpe": _stats(o["strategy"]).get("sharpe", np.nan),
         "max_dd": _stats(o["strategy"]).get("max_dd", np.nan),
     } for o in outs]).sort_values("sharpe", ascending=False)
+    stats["costs"]["real_funding_coins"] = int(sum(o.get("real_funding", False) for o in outs))
+    if scale is not None:
+        stats["overlay"] = {**overlay, "average_scale": float(scale.mean()), "max_scale_used": float(scale.max())}
     return PortfolioResult(daily, port, hold, btc, coins, stats, yearly, regime, correlation,
-                           daily.notna().sum(axis=1), skipped)
+                           daily.notna().sum(axis=1), skipped, scale)
 
 
 def scaled(daily: pd.Series, target_vol: float) -> dict:

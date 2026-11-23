@@ -66,3 +66,35 @@ def test_pattern_trend_no_look_ahead_and_trend_filter(m15, entry):
 def test_multi_pattern_has_measured_move_target():
     s = LIBRARY["multi_pattern"]()
     assert s.long_target_level is not None and s.long_target_level.label == s.long_tp2_level.label
+
+
+def test_real_funding_in_engine():
+    df = make_candles(n=24 * 120, freq="1h", seed=3)
+    s = LIBRARY["ema_trend"](length=50)
+    base = run_backtest(df, s, risk=Risk(), direction="long")
+    f = pd.Series(0.001, index=pd.date_range(df.index[0], df.index[-1], freq="8h"))
+    pay = run_backtest(df, s, risk=Risk(), direction="long", funding=f)
+    get = run_backtest(df, s, risk=Risk(), direction="long", funding=-f)
+    assert pay.metrics["funding"] > base.metrics["funding"] > 0 > get.metrics["funding"]
+    # paying shrinks the account (smaller later positions), receiving grows it, so they don't mirror exactly
+    assert pay.metrics["funding"] == pytest.approx(-get.metrics["funding"], rel=0.3)
+    short = run_backtest(df, s, risk=Risk(), direction="short", funding=f)
+    assert short.metrics["funding"] < 0                       # shorts receive positive funding
+    # outside the real data's range the flat rate applies again
+    part = f[f.index < df.index[len(df) // 2]]
+    mixed = run_backtest(df, s, risk=Risk(), direction="long", funding=part)
+    assert mixed.metrics["funding"] != pay.metrics["funding"]
+
+
+def test_flush_candle():
+    from baat.signals import FeatureCache, flush_candle
+    df = make_candles(n=300, freq="4h", seed=4)
+    i = 250
+    lo = df["close"].iloc[i - 1] * 0.85
+    df.iloc[i, df.columns.get_loc("low")] = lo
+    df.iloc[i, df.columns.get_loc("high")] = df["close"].iloc[i - 1] * 1.01
+    df.iloc[i, df.columns.get_loc("close")] = df["close"].iloc[i - 1] * 1.0
+    df.iloc[i, df.columns.get_loc("open")] = df["close"].iloc[i - 1]
+    df.iloc[i, df.columns.get_loc("volume")] = df["volume"].iloc[i - 30:i].mean() * 5
+    sig = flush_candle().evaluate(FeatureCache(df))
+    assert sig.iloc[i] and sig.sum() < 10

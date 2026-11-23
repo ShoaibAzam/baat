@@ -1,5 +1,6 @@
 """Ready-made features and conditions for building strategies."""
 
+import numpy as np
 import pandas as pd
 
 from ..indicators import get
@@ -336,3 +337,61 @@ def rejected_major(side: str = "long", near_atr: float = 0.5, tf: str = "1d", **
             return (l <= lv + near_atr * at) & (cl > lv) & (cl > o)
         return (h >= lv - near_atr * at) & (cl < lv) & (cl < o)
     return Condition(f, f"rejected_major_{'support' if side == 'long' else 'resistance'}(<= {near_atr:g} ATR)@{tf}")
+
+
+# --- market regime (BTC vs its n-day EMA) ---------------------------------------------------
+
+_BTC_CACHE: dict = {}
+
+
+def _btc_daily_close(version: str | None) -> pd.Series:
+    from ..data import load_ohlcv
+    from ..data.reference import default_version
+    v = version or default_version()
+    if v not in _BTC_CACHE:
+        _BTC_CACHE[v] = load_ohlcv("BTCUSDT", "1d", version=v)["close"]
+    return _BTC_CACHE[v]
+
+
+def btc_regime(ema_days: int = 100, version: str | None = None) -> Feature:
+    """1 while BTC's daily close is above its ``ema_days`` EMA, 0 below, NaN before enough history.
+
+    Daily values come from closed daily candles only: on base candles, the
+    regime of day D is known from day D's last candle on (``align_higher``).
+    Works on any coin's candles (BTC data is loaded from the reference set).
+    """
+    from .core import align_higher
+
+    def f(c):
+        close = _btc_daily_close(version)
+        up = (close > close.ewm(span=ema_days, adjust=False).mean()).astype(float)
+        up[close.expanding().count() < ema_days] = np.nan
+        return align_higher(up, pd.Timedelta(days=1), c.df.index, c.base_step)
+    return Feature(f, f"btc_regime(ema {ema_days}d)")
+
+
+def btc_bull(ema_days: int = 100, version: str | None = None) -> Condition:
+    """BTC above its ``ema_days`` EMA (unknown regime counts as neither bull nor bear)."""
+    r = btc_regime(ema_days, version)
+    return Condition(lambda c: r.evaluate(c) == 1.0, f"btc_bull(ema {ema_days}d)")
+
+
+def btc_bear(ema_days: int = 100, version: str | None = None) -> Condition:
+    r = btc_regime(ema_days, version)
+    return Condition(lambda c: r.evaluate(c) == 0.0, f"btc_bear(ema {ema_days}d)")
+
+
+def flush_candle(min_range_atr: float = 2.5, close_from_low: float = 0.6, volume_mult: float = 2.0,
+                 volume_lookback: int = 20) -> Condition:
+    """A forced-selling flush that was bought: range of at least ``min_range_atr`` ATR, closing in the
+    upper ``1 - close_from_low`` of the range, on ``volume_mult``x the average volume (a price/volume
+    stand-in for a liquidation cascade that stopped)."""
+    a, v = ind("atr"), volume.rolling_mean(volume_lookback).shift(1)
+
+    def f(c):
+        o, h, l, cl, vol = (c.column(k) for k in ("open", "high", "low", "close", "volume"))
+        rng = h - l
+        return ((rng >= min_range_atr * a.evaluate(c)) & (cl >= l + close_from_low * rng)
+                & (vol >= volume_mult * v.evaluate(c)))
+    return Condition(f, f"flush_candle(range >= {min_range_atr:g} ATR, close in top {1 - close_from_low:.0%}, "
+                        f"volume >= {volume_mult:g}x)")
