@@ -20,6 +20,18 @@ Tags used below:
 
 ---
 
+## 2026-11-24: H6 gate: narrow fail on the deflated Sharpe
+
+"EMA 150, top 5 by volume" (research coins): CPCV median out-of-sample
+Sharpe 1.00 (positive in 28/28 splits), permutation p 0.020 (50 shuffled
+runs: median -0.03, best 0.46, real 0.91), neighbours keep 100% of its
+Sharpe, 70% of 20 coins and 6 of 7 years profitable; PBO not informative
+(candidates correlate 0.90). **Deflated Sharpe 0.93 vs 0.95 required: fail.**
+With 66 trials on these coins, luck alone would give a best Sharpe of about
+0.33; the probability that its true Sharpe beats that is 93%.
+
+---
+
 ## 2026-11-24: H6 exploration; deflated Sharpe compares like with like
 
 H6 (trend on leaders chosen by rule), research coins, all years. The
