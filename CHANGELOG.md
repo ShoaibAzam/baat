@@ -28,6 +28,8 @@ and 5 of 7 years profitable. PBO 0.78: fail, as anticipated before the run,
 because the 13 candidates are near-copies and can't be ranked (the
 best-in-sample one still made 1.12 out of sample).
 
+- 50-run permutation test: p 0.020 (beat all 50 shuffled paths; their best
+  Sharpe 0.89, median 0.05), so H3's precondition is met.
 - `experiments/hypotheses/H3.md`: the test on v4 (use 2, bar 0.975), with
   the PBO reasoning and the precondition that a 50-run permutation test
   gives p <= 0.05.
