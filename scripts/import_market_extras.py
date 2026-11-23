@@ -16,9 +16,9 @@ def main() -> None:
     setup_console()
     out = extras_dir()
     out.mkdir(parents=True, exist_ok=True)
-    for interval, rng, name in (("1d", "max", "cme_btc_1d"), ("1h", "730d", "cme_btc_1h")):
+    for interval, kw, name in (("1d", {"start": "2017-12-01"}, "cme_btc_1d"), ("1h", {"rng": "730d"}, "cme_btc_1h")):
         try:
-            df = fetch_yahoo("BTC=F", interval, rng)
+            df = fetch_yahoo("BTC=F", interval, **kw)
         except Exception as e:   # noqa: BLE001 - report and carry on
             print(f"  {name}: failed ({type(e).__name__}: {e})")
             continue

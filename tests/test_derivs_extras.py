@@ -84,3 +84,12 @@ def test_options_expiries():
     assert k[pd.Timestamp("2024-01-26 08:00", tz="UTC")] == "monthly"
     assert k[pd.Timestamp("2024-03-29 08:00", tz="UTC")] == "quarterly"
     assert (cal.index.dayofweek == 4).all() and (k == "quarterly").sum() == 4 and (k == "monthly").sum() == 8
+
+
+def test_yahoo_spacing_check():
+    from baat.data.extras import check_spacing
+    daily = pd.DataFrame({"close": 1.0}, index=pd.bdate_range("2024-01-01", periods=30, tz="UTC"))
+    check_spacing(daily, "1d")                           # weekdays only: median spacing is one day
+    weekly = pd.DataFrame({"close": 1.0}, index=pd.date_range("2024-01-01", periods=30, freq="W", tz="UTC"))
+    with pytest.raises(ValueError, match="median spacing"):
+        check_spacing(weekly, "1d")

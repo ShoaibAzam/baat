@@ -37,12 +37,36 @@ def parse_yahoo_chart(payload: dict) -> pd.DataFrame:
     return df[~df.index.duplicated(keep="last")].sort_index()
 
 
-def fetch_yahoo(symbol: str = "BTC=F", interval: str = "1d", rng: str = "max", timeout: float = 30) -> pd.DataFrame:
+EXPECTED_SPACING = {"1d": pd.Timedelta(days=1), "1h": pd.Timedelta(hours=1)}
+
+
+def check_spacing(df: pd.DataFrame, interval: str) -> None:
+    """Raise if the candles aren't at the requested spacing (Yahoo silently returns weekly
+    candles for long daily requests made with range=max)."""
+    want = EXPECTED_SPACING.get(interval)
+    if want is None or len(df) < 3:
+        return
+    got = df.index.to_series().diff().median()
+    if got != want:
+        raise ValueError(f"asked for {interval} candles but got a median spacing of {got}")
+
+
+def fetch_yahoo(symbol: str = "BTC=F", interval: str = "1d", start: str | None = None, rng: str | None = None,
+                timeout: float = 30) -> pd.DataFrame:
+    """Candles from Yahoo Finance. Give ``start`` (YYYY-MM-DD; up to now) or ``rng`` (e.g. "730d")."""
+    if start is not None:
+        p1 = int(pd.Timestamp(start, tz="UTC").timestamp())
+        p2 = int(pd.Timestamp.now(tz="UTC").timestamp())
+        span = f"period1={p1}&period2={p2}"
+    else:
+        span = f"range={rng or '1y'}"
     url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-           f"?range={rng}&interval={interval}&includePrePost=false")
+           f"?{span}&interval={interval}&includePrePost=false")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return parse_yahoo_chart(json.loads(r.read().decode("utf-8")))
+        df = parse_yahoo_chart(json.loads(r.read().decode("utf-8")))
+    check_spacing(df, interval)
+    return df
 
 
 def cme_gaps(daily: pd.DataFrame, min_pct: float = 0.0) -> pd.DataFrame:
