@@ -964,6 +964,12 @@ broad set of altcoins; the crash protection does. That used v4 once; it
 stays usable as a ledger-counted test set with a rising bar, and sealed
 vaults remain for confirmation (see "Validation without waiting months").
 
+**H3 exploration (research coins, all years):** funding, open-interest,
+taker-flow and expiry vetoes didn't improve EMA 150 (Sharpe 1.08-1.25 vs
+1.24; funding vetoes only cut bull-market gains). Choosing the top 10/15/20
+coins by trailing volume each month gave 1.11/1.18/1.20: a hindsight-free
+coin rule costs little, so it goes to the gate.
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,

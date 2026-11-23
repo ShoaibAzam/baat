@@ -19,6 +19,28 @@ Tags used below:
 
 ---
 
+## 2026-11-23: H3 exploration: positioning vetoes add nothing; picking coins by volume costs little
+
+13 candidates on the 33 research coins, all years, real funding (27 coins).
+Baseline EMA 150: Sharpe 1.24, +24.0%/yr, worst drawdown -21.7%.
+
+- Funding vetoes (30/50/80%): Sharpe 1.22 / 1.21 / 1.17. They only cut
+  2020-2021 bull-market gains (2021: +57-63% vs +70%) and change nothing in
+  bear years (2022 -6.7% for all), when funding isn't high anyway. Exiting
+  when funding passes 100%/yr: 1.08 (2021 +33%). Slow trend entries come
+  before positioning gets crowded, and crowded rallies kept running.
+- Open interest (1.25 / 1.25), taker flow (1.23), avoiding expiry (1.24):
+  all within noise of the baseline.
+- Top 10 / 15 / 20 coins by trailing volume, re-chosen monthly: Sharpe
+  1.11 / 1.18 / 1.20, worst drawdown -21.1% / -18.9% / -21.8%. Bear-market
+  Sharpe falls with fewer coins (0.55 baseline, 0.48 / 0.38 / 0.20).
+  Within 0.13 of the hand-picked list, so the rule costs little here; on 33
+  coins it is barely selective, so its real test is a broad universe (v4).
+- Next: gate "EMA 150, top 20 coins by volume" (best Sharpe of the
+  liquidity rows, the selection rule stated before these results).
+
+---
+
 ## 2026-11-23: Validation without waiting: gate, test ledger, sealed vaults, positioning features
 
 Historical tests weren't really exhausted: the dataset still holds data no
