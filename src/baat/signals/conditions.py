@@ -271,3 +271,68 @@ def level(name: str, column: str, tf: str | None = None, **params) -> Feature:
     """Any hub level as a feature, e.g. ``level("period_levels", "prev_d_high")`` or
     ``level("volume_profile", "w_poc", period="W")`` or ``level("anchored_vwap", "avwap_swing_low")``."""
     return ind(name, column=column, tf=tf, **params)
+
+
+# --- major (higher-timeframe) S/R and ranges ---------------------------------------------
+
+def _major(which: str, tf: str = "1d", **params) -> Feature:
+    def f(c):
+        from ..levels.major import nearest_levels
+        below, above = nearest_levels(c.indicator("major_levels", tf=tf, **params), c.column("close"))
+        return below if which == "support" else above
+    extra = ", ".join(f"{k}={v}" for k, v in params.items())
+    return Feature(f, f"major_{which}({extra})@{tf}")
+
+
+def major_support(tf: str = "1d", **params) -> Feature:
+    """The nearest major level at or below the current close (strongest ``tf`` pivots + previous
+    week/month high and low; see ``baat.levels.major``). NaN if there is none."""
+    return _major("support", tf, **params)
+
+
+def major_resistance(tf: str = "1d", **params) -> Feature:
+    """The nearest major level above the current close. NaN if there is none."""
+    return _major("resistance", tf, **params)
+
+
+def room_to_major(side: str = "long", min_atr: float = 2.0, tf: str = "1d", **params) -> Condition:
+    """At least ``min_atr`` ``tf``-ATRs to the next major level in the trade's direction
+    (resistance for longs, support for shorts), or no such level at all."""
+    lvl = major_resistance(tf, **params) if side == "long" else major_support(tf, **params)
+    a = ind("atr", tf=tf)
+
+    def f(c):
+        lv, cl, at = lvl.evaluate(c), c.column("close"), a.evaluate(c)
+        dist = (lv - cl) if side == "long" else (cl - lv)
+        return (lv.isna() | (dist >= min_atr * at)) & at.notna()
+    return Condition(f, f"room_to_major_{'resistance' if side == 'long' else 'support'}(>= {min_atr:g} ATR)@{tf}")
+
+
+def in_range(tf: str = "1d", min_width_atr: float = 2.5, max_width_atr: float = 12.0, max_er: float = 0.3,
+             er_length: int = 20, **params) -> Condition:
+    """Price sits between a major support and resistance ``min_width_atr``-``max_width_atr``
+    ``tf``-ATRs apart, and the ``tf`` market isn't trending (efficiency ratio at most ``max_er``)."""
+    sup, res = major_support(tf, **params), major_resistance(tf, **params)
+    a, er = ind("atr", tf=tf), ind("efficiency_ratio", length=er_length, tf=tf)
+
+    def f(c):
+        width = (res.evaluate(c) - sup.evaluate(c)) / a.evaluate(c)
+        return (width >= min_width_atr) & (width <= max_width_atr) & (er.evaluate(c) <= max_er)
+    return Condition(f, f"in_range({min_width_atr:g}-{max_width_atr:g} ATR, er <= {max_er:g})@{tf}")
+
+
+def rejected_major(side: str = "long", near_atr: float = 0.5, tf: str = "1d", **params) -> Condition:
+    """This candle reached a major level and was rejected: for longs, the low came within
+    ``near_atr`` ``tf``-ATRs of major support (or below it) and the candle closed above the
+    support and above its open. Shorts mirror it at major resistance."""
+    a = ind("atr", tf=tf)
+    lvl = major_support(tf, **params) if side == "long" else major_resistance(tf, **params)
+    sup_or_res = lvl
+
+    def f(c):
+        lv, at = sup_or_res.evaluate(c), a.evaluate(c)
+        o, h, l, cl = (c.column(k) for k in ("open", "high", "low", "close"))
+        if side == "long":
+            return (l <= lv + near_atr * at) & (cl > lv) & (cl > o)
+        return (h >= lv - near_atr * at) & (cl < lv) & (cl < o)
+    return Condition(f, f"rejected_major_{'support' if side == 'long' else 'resistance'}(<= {near_atr:g} ATR)@{tf}")

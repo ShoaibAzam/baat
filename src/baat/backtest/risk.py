@@ -325,6 +325,9 @@ RISK_PRESETS = {
     # (levels closer than 1R are skipped; trailing at 3 ATR starts once the trade is 2R in profit)
     "pattern_ladder": replace(PATTERN, target=None, min_reward_r=None, take_profits=(("tp1", 0.5), ("tp2", 0.5)),
                               ladder_min_r=1.0, trail_atr=3.0, trail_after_r=2.0),
+    # range_trade: stop just beyond the major level, target just before the opposite one
+    # (buffers in daily ATRs), and only if the target is at least 1.5x the risk away
+    "range": Risk(stop=LevelStop(0.25), target=LevelTarget(0.25), min_reward_r=1.5, atr_tf="1d"),
     # pattern_trend: stop 2 daily ATRs from the entry, no target (exit by the strategy's channel or a trail)
     "trend_pattern": Risk(stop=AtrStop(2.0), atr_tf="1d", target=None),
     # trend following: size for 25%/yr volatility, wide 3 ATR stop, no target

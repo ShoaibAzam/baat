@@ -12,13 +12,28 @@ Tags used below:
 ## Next up
 
 1. Owner runs the finalists (v3, 12-coin core, train); H1b is filled in from the
-   winner by its pre-set rule; still open: per-family entry studies, 5m check
+   winner by its pre-set rule; plus range_trading.py and sr_aware_trend.py;
+   still open: per-family entry studies, 5m check
 2. Phase C: daily/weekly level awareness, range trading (regime-switched)
 3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
 4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: Major daily S/R levels, range trading, S/R-aware trend entries
+
+### Added
+- `major_levels` indicator (`baat.levels.major`): strongest daily pivot levels of
+  the last year plus previous week/month high and low, causal.
+- Conditions `major_support`, `major_resistance` (nearest to the current close),
+  `room_to_major`, `in_range`, `rejected_major`.
+- `range_trade` strategy and risk preset `range` (stop beyond the level, target
+  before the opposite level, minimum 1.5R); `experiments/range_trading.py`.
+- `trend_finalist(system="ema100_room")` and `experiments/sr_aware_trend.py`:
+  EMA 100 with and without room to the next major daily resistance.
 
 ---
 

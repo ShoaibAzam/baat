@@ -14,7 +14,7 @@ from tests.conftest import make_candles
 TEST_PARAMS = {"sr_nearest": {"lookback": 200}, "sr_events": {"lookback": 200},
                "pattern_signals": {"k_atr": 2.0}, "confluence_zones": {"lookback": 200, "round_step": 5.0},
                "fib": {"k_atr": 2.0}, "structure": {"k_atr": 2.0}, "divergence": {"k_atr": 2.0},
-               "anchored_vwap": {"k_atr": 2.0}}
+               "anchored_vwap": {"k_atr": 2.0}, "major_levels": {"lookback": 200}}
 SPARSE = {"sr_events", "pattern_signals", "divergence", "absorption", "confluence_zones", "structure"}
 
 
@@ -53,6 +53,10 @@ def test_indicator_produces_values(df, name):
         # flags always filled; level columns only on candles with an event
         flags = [c for c in out.columns if not c.endswith("_level")]
         assert tail[flags].notna().all().all() and out[flags].to_numpy().any()
+    elif name == "major_levels":
+        # lower-ranked levels exist only when there are that many; the strongest and the previous
+        # week's levels are always there once warmed up (the test data is too short for a month)
+        assert tail[["lvl_1", "prev_w_high", "prev_w_low"]].notna().all().all()
     elif name == "pattern_signals":
         assert out[["long_signal", "short_signal"]].notna().all().all()
     elif name in SPARSE:

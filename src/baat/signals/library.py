@@ -441,11 +441,48 @@ def pattern_trend(entry: str = "pattern", setup_tf: str = "4h", min_categories: 
     )
 
 
+def range_trade(level_tf: str = "1d", lookback: int = 365, top: int = 6, near_atr: float = 0.5,
+                min_width_atr: float = 2.5, max_width_atr: float = 12.0, max_er: float = 0.3) -> RuleStrategy:
+    """Range trading between major higher-timeframe support and resistance.
+
+    Long when the market is in a range (``in_range``: a major support and
+    resistance ``min_width_atr``-``max_width_atr`` ``level_tf``-ATRs apart, and
+    the ``level_tf`` efficiency ratio at most ``max_er``) and this candle was
+    rejected at major support (``rejected_major``: reached within ``near_atr``
+    ATRs of it, closed above it and above its open). Shorts mirror it at
+    major resistance. Major levels: the strongest ``level_tf`` pivots of the
+    last ``lookback`` candles plus the previous week/month high and low.
+
+    Stop just beyond the level, target just before the opposite level, TP1 at
+    the middle of the range (default risk ``RISK_PRESETS["range"]``).
+    """
+    from ..backtest.risk import RISK_PRESETS
+    from .conditions import in_range, major_resistance, major_support, rejected_major
+
+    lv = dict(lookback=lookback, top=top)
+    sup, res = major_support(level_tf, **lv), major_resistance(level_tf, **lv)
+    rng = in_range(level_tf, min_width_atr=min_width_atr, max_width_atr=max_width_atr, max_er=max_er, **lv)
+    mid = (sup + res) / 2
+    return RuleStrategy(
+        long_entry=rng & rejected_major("long", near_atr, level_tf, **lv),
+        short_entry=rng & rejected_major("short", near_atr, level_tf, **lv),
+        long_stop_level=sup, short_stop_level=res,
+        long_target_level=res, short_target_level=sup,
+        long_tp1_level=mid, short_tp1_level=mid, long_tp2_level=res, short_tp2_level=sup,
+        name=f"range_trade@{level_tf}_er{max_er:g}_near{near_atr:g}",
+        notes=f"rejections at major {level_tf} S/R inside a range",
+        params=dict(level_tf=level_tf, lookback=lookback, top=top, near_atr=near_atr,
+                    min_width_atr=min_width_atr, max_width_atr=max_width_atr, max_er=max_er),
+        default_risk=RISK_PRESETS["range"],
+    )
+
+
 FINALIST_SYSTEMS = ("ema100", "ema150", "ema200", "ema100_conf", "ema100_ma200", "ema100_pshort", "donchian")
 
 
 def trend_finalist(system: str = "ema100", slope_bars: int = 5, setup_tf: str = "4h", min_categories: int = 3,
-                   trend_ma: int = 200, families: str = "all", k_atr: float = 3.0) -> RuleStrategy:
+                   trend_ma: int = 200, families: str = "all", k_atr: float = 3.0,
+                   room_atr: float = 2.0) -> RuleStrategy:
     """The simple trend benchmark and our building blocks added to it, one at a time (run on 4h candles).
 
     system:
@@ -457,12 +494,14 @@ def trend_finalist(system: str = "ema100", slope_bars: int = 5, setup_tf: str = 
                                 close is below its ``trend_ma``-day average (with confluence);
                                 shorts exit when the close goes back above the EMA
       donchian                  Donchian 20/10 breakout, long side only
+      ema100_room               ema100, entries also need ``room_atr`` daily ATRs of room to the
+                                next major daily resistance (S/R-aware; not one of the finalists)
     Default risk as ``donchian_breakout``: volatility-targeted size, 3 ATR stop, no target.
     """
     from dataclasses import replace
 
-    if system not in FINALIST_SYSTEMS:
-        raise ValueError(f"system must be one of {FINALIST_SYSTEMS}")
+    if system not in FINALIST_SYSTEMS + ("ema100_room",):
+        raise ValueError(f"system must be one of {FINALIST_SYSTEMS + ('ema100_room',)}")
     if system == "donchian":
         base = donchian_breakout(entry=20, exit=10)
     else:
@@ -475,6 +514,9 @@ def trend_finalist(system: str = "ema100", slope_bars: int = 5, setup_tf: str = 
         s.long_entry = s.long_entry & conf_long
     elif system == "ema100_ma200":
         s.long_entry = s.long_entry & up
+    elif system == "ema100_room":
+        from .conditions import room_to_major
+        s.long_entry = s.long_entry & room_to_major("long", room_atr, "1d")
     elif system == "ema100_pshort":
         p = dict(family=families, k_atr=k_atr, tf=setup_tf)
         s.short_entry = (pattern_signal(side="short", **p).within(2) & (close < low.rolling_min(2).shift(1))
@@ -483,7 +525,7 @@ def trend_finalist(system: str = "ema100", slope_bars: int = 5, setup_tf: str = 
     s.name = f"finalist_{system}"
     s.notes = f"{system} (trend benchmark and building blocks)"
     s.params = dict(system=system, slope_bars=slope_bars, setup_tf=setup_tf, min_categories=min_categories,
-                    trend_ma=trend_ma, families=families, k_atr=k_atr)
+                    trend_ma=trend_ma, families=families, k_atr=k_atr, room_atr=room_atr)
     return s
 
 
@@ -496,6 +538,7 @@ LIBRARY = {
     "multi_pattern": multi_pattern,
     "pattern_trend": pattern_trend,
     "trend_finalist": trend_finalist,
+    "range_trade": range_trade,
     "mtf_confluence": mtf_confluence,
     "pattern_breakout": pattern_breakout,
     "donchian_breakout": donchian_breakout,

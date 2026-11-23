@@ -720,6 +720,31 @@ python scripts/summarize_experiment.py finalists_4h finalists_15m
   are identical to a sequential run.
 - `summarize_experiment.py` combines several experiments into one table.
 
+### Major S/R levels and range trading
+
+`major_levels` (use with `tf="1d"`) lists the strongest daily pivot levels of
+the last year plus the previous week's and month's high and low, from closed
+daily candles only. On top of it:
+
+| Building block | What it does |
+|---|---|
+| `major_support()` / `major_resistance()` | nearest major level below / above the **current** close (not the daily close) |
+| `room_to_major("long", 2.0)` | at least 2 daily ATRs to the next major resistance (or none above): S/R-aware entries |
+| `in_range()` | a major support and resistance 2.5-12 daily ATRs apart, and the daily market not trending |
+| `rejected_major("long", 0.5)` | the candle reached major support, closed back above it and above its open |
+
+Strategy `range_trade`: inside a range, buy rejections at major support and
+sell rejections at major resistance; stop just beyond the level, target just
+before the opposite one (risk preset `range`). Two experiments:
+
+```bash
+python scripts/run_experiment.py experiments/range_trading.py --version v3 --split train --jobs 8 --symbols "..."
+python scripts/run_experiment.py experiments/sr_aware_trend.py --version v3 --split train --jobs 8 --symbols "..."
+```
+
+`sr_aware_trend.py` compares EMA 100 with and without "room to the next major
+daily resistance" (1, 2 or 3 daily ATRs).
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on

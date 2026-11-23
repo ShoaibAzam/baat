@@ -20,6 +20,7 @@ from .conditions import (
     fib, fib_target, in_fib_zone, cvd_rising, cvd_falling, absorption, structure_trend, structure_break,
     divergence, trending, ranging, zone_level, at_zone, level,
     touched_resistance, touched_support, volume,
+    major_support, major_resistance, room_to_major, in_range, rejected_major,
 )
 from .core import (
     NEVER, Condition, Feature, FeatureCache, RuleStrategy, at_least, at_least_categories, category_score,
@@ -36,4 +37,5 @@ __all__ = [
     "pattern_signal", "pattern_level", "room_to_resistance", "room_to_support",
     "fib", "fib_target", "in_fib_zone", "cvd_rising", "cvd_falling", "absorption", "structure_trend",
     "structure_break", "divergence", "trending", "ranging", "zone_level", "at_zone", "level",
+    "major_support", "major_resistance", "room_to_major", "in_range", "rejected_major",
 ]

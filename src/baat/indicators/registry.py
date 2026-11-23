@@ -426,6 +426,13 @@ def _vol_percentile(df, length, lookback):
 
 # --- levels hub ----------------------------------------------------------------------------
 
+@register("major_levels", "Strongest pivot levels of the last N candles plus previous week/month high and low "
+          "(use with tf='1d' for major daily S/R)", lookback=365, top=6, pivot_order=5, atr_mult=0.25)
+def _major_levels(df, lookback, top, pivot_order, atr_mult):
+    from ..levels.major import major_levels
+    return major_levels(df, lookback=lookback, top=top, pivot_order=pivot_order, atr_mult=atr_mult)
+
+
 @register("period_levels", "Previous day/week/month high, low, close and current open", period="D")
 def _period_levels(df, period):
     from ..levels.hub import period_levels
