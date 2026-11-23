@@ -11,15 +11,43 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs the Phase B checks on v2 train (stop study, pattern vs channel,
-   per-family entry studies, 5m check); then H1's final settings are chosen
-   and written down
+1. Owner runs the finalists (v3, 12-coin core, train); H1b is filled in from the
+   winner by its pre-set rule; still open: per-family entry studies, 5m check
 2. Phase C: daily/weekly level awareness, range trading (regime-switched)
 3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
 4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: Finalists build: regime split, windows, parallel runs
+
+The 12-coin v3 runs showed the plain 4h EMA trend rule (EMA 100, long only:
+median Sharpe 1.16, worst coin -0.02) ahead of everything built on top of
+patterns (best `pattern_trend` setup 0.93, worst coin -1.11) and of Donchian
+(0.96). H1 is rejected on train (criterion 4); this build tests our building
+blocks as additions to the simple rule instead.
+
+### Added
+- `trend_finalist` strategy (EMA 100/150/200 long only; + confluence; + 200-day
+  filter; + pattern shorts in downtrends; Donchian long only) and
+  `pattern_trend(entry="hybrid")` (channel longs + pattern shorts).
+- `experiments/finalists_4h.py` and `finalists_15m.py`, sharing one evaluation
+  window per coin (`Experiment(warmup_days=210)`).
+- Results split by BTC regime (above/below its 200-day average at entry) for
+  longs and shorts; printed by `run_experiment.py`.
+- `Experiment(start=..., end=...)` and `--start/--end`: evaluate a window of the split.
+- `--jobs N`: coins run in parallel processes ("spawn", as on Windows); the
+  results match a sequential run (tested).
+- `summarize_experiment.py` combines several experiments' results.
+- H1 marked rejected (with the evidence); H1b drafted with its selection rule
+  fixed before the finalists run.
+
+### Changed
+- Experiment results keep daily equity points (enough for the charts, and
+  small enough to pass between processes); each row records its evaluation window.
 
 ---
 

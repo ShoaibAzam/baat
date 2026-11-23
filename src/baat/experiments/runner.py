@@ -69,6 +69,10 @@ class Experiment:
     folds: int = 4
     warmup: int = 200                 # minimum candles of history before the evaluation starts; for a
                                       # split that isn't the first, earlier data provides it
+    warmup_days: float = 0            # also skip this many days after each coin's first candle, so
+                                      # strategies on different timeframes get the same window
+    start: str | None = None          # evaluate only from this date (within the split)
+    end: str | None = None            # ... and before this date
     random_runs: int = 30
     costs: str = "binance_usdm"
     budget: float = 10_000.0
@@ -251,13 +255,163 @@ def symbol_summary(table: pd.DataFrame) -> pd.DataFrame:
                .reset_index())
 
 
-def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
-                   progress: Callable[[str], None] | None = print) -> ExperimentResult:
-    say = progress or (lambda *_: None)
+def btc_regime(version: str | None, trend_days: int = 200) -> pd.Series | None:
+    """True on days when BTC's daily close (of the previous, closed day) was above its N-day average.
+
+    Indexed by UTC day; ``None`` when BTCUSDT isn't in the reference set.
+    Used to split results into bull (BTC above) and bear (below) markets.
+    """
+    try:
+        d = load_ohlcv("BTCUSDT", "1d", version=version)
+    except (FileNotFoundError, KeyError, ValueError):
+        return None
+    up = (d["close"] > d["close"].rolling(trend_days).mean()).where(d["close"].rolling(trend_days).count() == trend_days)
+    # the regime on day D is known at its start only from day D-1's close
+    return up.shift(1).rename("btc_bull")
+
+
+def regime_detail(trades: pd.DataFrame, regime: pd.Series | None) -> dict:
+    """Trades split by BTC regime at entry: count and average R for longs/shorts in bull/bear markets."""
+    out = {}
+    if regime is None or not len(trades):
+        return out
+    days = pd.DatetimeIndex(trades["entry_time"]).floor("D")
+    state = regime.reindex(days).to_numpy()
+    for side in ("long", "short"):
+        for name, flag in (("bull", True), ("bear", False)):
+            m = (trades["side"].to_numpy() == side) & (state == flag)
+            r = trades["r"].to_numpy()[m]
+            out[f"{side}_{name}_trades"] = int(m.sum())
+            out[f"{side}_{name}_avg_r"] = float(r.mean()) if len(r) else math.nan
+            out[f"{side}_{name}_sum_r"] = float(r.sum()) if len(r) else 0.0
+    return out
+
+
+def _run_unit(exp: Experiment, sym: str, tf: str, multi: bool, version: str, regime) -> dict:
+    """Every combination on one symbol and timeframe. Returns rows etc., or {"skip": message}."""
     factory = _factory(exp.strategy)
     costs = PROFILES[exp.costs]
     combos = expand_grid(exp.grid)
-    rows, fold_rows, equity, buy_hold, wf_rows = [], [], {}, {}, []
+    key = f"{sym} {tf}" if multi else tf
+    try:
+        if exp.split == "all":
+            df = load_ohlcv(sym, tf, version=version)
+            first = 0
+        else:
+            # indicators see earlier history; the evaluation covers only the split
+            part = load_ohlcv(sym, tf, version=version, split=exp.split)
+            df = load_ohlcv(sym, tf, version=version)
+            df = df[df.index <= part.index[-1]]
+            first = int(df.index.searchsorted(part.index[0]))
+    except (FileNotFoundError, KeyError, ValueError) as e:
+        if not multi:
+            raise
+        return {"skip": f"  {key}: skipped ({e})"}
+    if exp.end:
+        df = df[df.index < pd.Timestamp(exp.end, tz="UTC")]
+    begin = max(first, exp.warmup)
+    if exp.start:
+        begin = max(begin, int(df.index.searchsorted(pd.Timestamp(exp.start, tz="UTC"))))
+    if exp.warmup_days and len(df):
+        begin = max(begin, int(df.index.searchsorted(df.index[0] + pd.Timedelta(days=exp.warmup_days))))
+    if len(df) - begin <= exp.folds * 10:
+        msg = f"Not enough {key} candles for warm-up and {exp.folds} folds ({max(len(df) - begin, 0)} to evaluate)"
+        if not multi:
+            raise ValueError(msg)
+        return {"skip": f"  {msg}: skipped"}
+    bounds = np.linspace(begin, len(df), exp.folds + 1).astype(int)
+    start = df.index[bounds[0]]
+    cache = FeatureCache(df)
+    bh = buy_and_hold(df, exp.budget, costs, start=start)
+    bh_folds = [float(bh.iloc[bounds[k + 1] - 1 - bounds[0]] / bh.iloc[bounds[k] - bounds[0]] - 1)
+                if k else float(bh.iloc[bounds[1] - 1 - bounds[0]] / exp.budget - 1)
+                for k in range(exp.folds)]
+    rows, fold_rows, equity, msgs = [], [], {}, []
+    for params in combos:
+        strat = factory(**params)
+        sig = strat.signals(df, cache) if isinstance(strat, RuleStrategy) else strat.signals(df)
+        pre = Precomputed(strat.name, sig)
+        for risk_name, risk in exp.risks.items():
+            risk = risk or getattr(strat, "default_risk", None) or Risk()
+            for direction in exp.directions:
+                base = exp.strategy if isinstance(exp.strategy, str) else strat.name
+                args = ", ".join(f"{k}={v}" for k, v in params.items())
+                combination = f"{tf} | {base}({args}) | {risk_name} | {direction}"
+                label = f"{sym} | {combination}" if multi else combination
+                full = run_backtest(df, pre, risk=risk, costs=costs, initial_cash=exp.budget,
+                                    direction=direction, start=start)
+                m = full.metrics
+                daily = _daily_returns(full.equity)
+                fr = []
+                for k in range(exp.folds):
+                    sub = df.iloc[: bounds[k + 1]]
+                    fres = run_backtest(sub, pre, risk=risk, costs=costs, initial_cash=exp.budget,
+                                        direction=direction, start=df.index[bounds[k]])
+                    fm = fres.metrics
+                    fr.append(fm["total_return"])
+                    fold_rows.append({"label": label, "symbol": sym, "tf": tf, "fold": k + 1,
+                                      "start": df.index[bounds[k]], "end": df.index[bounds[k + 1] - 1],
+                                      "return": fm["total_return"], "trades": fm["trades"],
+                                      "buy_hold": bh_folds[k]})
+                rnd = (random_entry_benchmark(df, full, runs=exp.random_runs)
+                       if exp.random_runs and m["trades"] else pd.DataFrame())
+                rows.append({
+                    "label": label, "combination": combination, "symbol": sym, "tf": tf,
+                    "strategy": strat.name, "risk": risk_name,
+                    "risk_detail": risk.describe(), "direction": direction,
+                    **{f"p_{k}": v for k, v in params.items()},
+                    "eval_start": start, "eval_end": df.index[-1],
+                    "trades": m["trades"], "return": m["total_return"], "max_dd": m["max_drawdown"],
+                    "win_rate": m["win_rate"], "avg_r": m["avg_r"], "profit_factor": m["profit_factor"],
+                    "fees": m["fees"] + m["funding"], "exposure": m["exposure"],
+                    "sharpe_ann": m["sharpe"], "sr_daily": sharpe(daily), "_daily": daily,
+                    "random_better": (float((rnd["total_return"] >= m["total_return"]).mean())
+                                      if len(rnd) else math.nan),
+                    "random_median": float(rnd["total_return"].median()) if len(rnd) else math.nan,
+                    "folds_profitable": int(sum(r > 0 for r in fr)), "fold_returns": fr,
+                    "buy_hold": float(bh.iloc[-1] / exp.budget - 1),
+                    **trade_detail(full.trades),
+                    **regime_detail(full.trades, regime),
+                })
+                # daily points are plenty for the chart, and keep results small across processes
+                equity[label] = full.equity.resample("1D").last().dropna()
+        msgs.append(f"  {key} {strat.name} {params or ''}: done")
+    # walk-forward selection: pick the best on earlier folds, trade it in the next
+    chain, picks = 1.0, []
+    for k in range(1, exp.folds):
+        best = max(rows, key=lambda r: np.mean(r["fold_returns"][:k]))
+        chain *= 1 + best["fold_returns"][k]
+        picks.append(best["label"])
+    bh_chain = float(np.prod([1 + x for x in bh_folds[1:]]) - 1)
+    med_chain = float(np.median([np.prod([1 + x for x in r["fold_returns"][1:]]) - 1 for r in rows]))
+    wf = {"symbol": sym, "tf": tf, "walk_forward_return": chain - 1, "buy_hold_same_folds": bh_chain,
+          "median_combo_same_folds": med_chain, "picks": picks}
+    return {"key": key, "rows": rows, "folds": fold_rows, "equity": equity,
+            "buy_hold": bh.resample("1D").last().dropna(), "walk_forward": wf, "msgs": msgs}
+
+
+def _unit_worker(source, sym, tf, multi, version, regime):
+    """Process-pool entry point: rebuild the experiment from its file, then run one unit."""
+    import runpy
+
+    path, overrides = source
+    exp = runpy.run_path(str(path))["EXPERIMENT"]
+    for k, v in overrides.items():
+        setattr(exp, k, v)
+    return _run_unit(exp, sym, tf, multi, version, regime)
+
+
+def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
+                   progress: Callable[[str], None] | None = print, jobs: int = 1,
+                   source: tuple | None = None) -> ExperimentResult:
+    """Run every combination of ``exp``.
+
+    ``jobs`` > 1 runs symbols/timeframes in parallel processes. A strategy
+    given by library name runs as is; one defined in an experiment file needs
+    ``source=(path to the file, {field: override})`` so each process can
+    rebuild it (``scripts/run_experiment.py`` does this).
+    """
+    say = progress or (lambda *_: None)
     from ..data import timeframe_delta
     for tf in exp.timeframes:
         try:
@@ -268,100 +422,49 @@ def run_experiment(exp: Experiment, log_path: Path | None = DEFAULT_LOG,
     symbols = exp.symbol_list()
     multi = len(symbols) > 1
     version = exp.version or default_version()
+    regime = btc_regime(version)
+    units = list(itertools.product(symbols, exp.timeframes))
 
-    for sym, tf in itertools.product(symbols, exp.timeframes):
-        key = f"{sym} {tf}" if multi else tf
-        try:
-            if exp.split == "all":
-                df = load_ohlcv(sym, tf, version=version)
-                first = 0
-            else:
-                # indicators see earlier history; the evaluation covers only the split
-                part = load_ohlcv(sym, tf, version=version, split=exp.split)
-                df = load_ohlcv(sym, tf, version=version)
-                df = df[df.index <= part.index[-1]]
-                first = int(df.index.searchsorted(part.index[0]))
-        except (FileNotFoundError, KeyError, ValueError) as e:
-            if not multi:
-                raise
-            say(f"  {key}: skipped ({e})")
+    results = []
+    if jobs > 1 and len(units) > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        if source is None and not isinstance(exp.strategy, str):
+            raise ValueError("Parallel runs need the experiment file (source=...) for a strategy defined there")
+        src = source or None
+        # "spawn" everywhere: what Windows always uses, and safe on Linux/macOS too
+        with ProcessPoolExecutor(max_workers=min(jobs, len(units)),
+                                 mp_context=multiprocessing.get_context("spawn")) as pool:
+            futs = {}
+            for sym, tf in units:
+                if src:
+                    f = pool.submit(_unit_worker, src, sym, tf, multi, version, regime)
+                else:
+                    f = pool.submit(_run_unit, exp, sym, tf, multi, version, regime)
+                futs[f] = (sym, tf)
+            done = {}
+            for f in as_completed(futs):
+                res = f.result()
+                for m in ([res["skip"]] if "skip" in res else res["msgs"]):
+                    say(m)
+                done[futs[f]] = res
+        results = [done[u] for u in units]          # keep a fixed order, whatever finished first
+    else:
+        for sym, tf in units:
+            res = _run_unit(exp, sym, tf, multi, version, regime)
+            for m in ([res["skip"]] if "skip" in res else res["msgs"]):
+                say(m)
+            results.append(res)
+
+    rows, fold_rows, equity, buy_hold, wf_rows = [], [], {}, {}, []
+    for res in results:
+        if "skip" in res:
             continue
-        begin = max(first, exp.warmup)
-        if len(df) - begin <= exp.folds * 10:
-            msg = f"Not enough {key} candles for warm-up and {exp.folds} folds ({len(df) - first} in the split)"
-            if not multi:
-                raise ValueError(msg)
-            say(f"  {msg}: skipped")
-            continue
-        bounds = np.linspace(begin, len(df), exp.folds + 1).astype(int)
-        start = df.index[bounds[0]]
-        cache = FeatureCache(df)
-        bh = buy_and_hold(df, exp.budget, costs, start=start)
-        buy_hold[key] = bh
-        bh_folds = [float(bh.iloc[bounds[k + 1] - 1 - bounds[0]] / bh.iloc[bounds[k] - bounds[0]] - 1)
-                    if k else float(bh.iloc[bounds[1] - 1 - bounds[0]] / exp.budget - 1)
-                    for k in range(exp.folds)]
-        tf_rows = []
-
-        for params in combos:
-            strat = factory(**params)
-            sig = strat.signals(df, cache) if isinstance(strat, RuleStrategy) else strat.signals(df)
-            pre = Precomputed(strat.name, sig)
-            for risk_name, risk in exp.risks.items():
-                risk = risk or getattr(strat, "default_risk", None) or Risk()
-                for direction in exp.directions:
-                    base = exp.strategy if isinstance(exp.strategy, str) else strat.name
-                    args = ", ".join(f"{k}={v}" for k, v in params.items())
-                    combination = f"{tf} | {base}({args}) | {risk_name} | {direction}"
-                    label = f"{sym} | {combination}" if multi else combination
-                    full = run_backtest(df, pre, risk=risk, costs=costs, initial_cash=exp.budget,
-                                        direction=direction, start=start)
-                    m = full.metrics
-                    daily = _daily_returns(full.equity)
-                    fr = []
-                    for k in range(exp.folds):
-                        sub = df.iloc[: bounds[k + 1]]
-                        fres = run_backtest(sub, pre, risk=risk, costs=costs, initial_cash=exp.budget,
-                                            direction=direction, start=df.index[bounds[k]])
-                        fm = fres.metrics
-                        fr.append(fm["total_return"])
-                        fold_rows.append({"label": label, "symbol": sym, "tf": tf, "fold": k + 1,
-                                          "start": df.index[bounds[k]], "end": df.index[bounds[k + 1] - 1],
-                                          "return": fm["total_return"], "trades": fm["trades"],
-                                          "buy_hold": bh_folds[k]})
-                    rnd = (random_entry_benchmark(df, full, runs=exp.random_runs)
-                           if exp.random_runs and m["trades"] else pd.DataFrame())
-                    row = {
-                        "label": label, "combination": combination, "symbol": sym, "tf": tf,
-                        "strategy": strat.name, "risk": risk_name,
-                        "risk_detail": risk.describe(), "direction": direction,
-                        **{f"p_{k}": v for k, v in params.items()},
-                        "trades": m["trades"], "return": m["total_return"], "max_dd": m["max_drawdown"],
-                        "win_rate": m["win_rate"], "avg_r": m["avg_r"], "profit_factor": m["profit_factor"],
-                        "fees": m["fees"] + m["funding"], "exposure": m["exposure"],
-                        "sharpe_ann": m["sharpe"], "sr_daily": sharpe(daily), "_daily": daily,
-                        "random_better": (float((rnd["total_return"] >= m["total_return"]).mean())
-                                          if len(rnd) else math.nan),
-                        "random_median": float(rnd["total_return"].median()) if len(rnd) else math.nan,
-                        "folds_profitable": int(sum(r > 0 for r in fr)), "fold_returns": fr,
-                        "buy_hold": float(bh.iloc[-1] / exp.budget - 1),
-                        **trade_detail(full.trades),
-                    }
-                    rows.append(row)
-                    tf_rows.append(row)
-                    equity[label] = full.equity
-            say(f"  {key} {strat.name} {params or ''}: done")
-
-        # walk-forward selection: pick the best on earlier folds, trade it in the next
-        chain, picks = 1.0, []
-        for k in range(1, exp.folds):
-            best = max(tf_rows, key=lambda r: np.mean(r["fold_returns"][:k]))
-            chain *= 1 + best["fold_returns"][k]
-            picks.append(best["label"])
-        bh_chain = float(np.prod([1 + x for x in bh_folds[1:]]) - 1)
-        med_chain = float(np.median([np.prod([1 + x for x in r["fold_returns"][1:]]) - 1 for r in tf_rows]))
-        wf_rows.append({"symbol": sym, "tf": tf, "walk_forward_return": chain - 1, "buy_hold_same_folds": bh_chain,
-                        "median_combo_same_folds": med_chain, "picks": picks})
+        rows += res["rows"]
+        fold_rows += res["folds"]
+        equity.update(res["equity"])
+        buy_hold[res["key"]] = res["buy_hold"]
+        wf_rows.append(res["walk_forward"])
 
     if not rows:
         raise ValueError(f"No data to test: {symbols} {exp.timeframes} ({exp.split})")

@@ -386,6 +386,9 @@ def pattern_trend(entry: str = "pattern", setup_tf: str = "4h", min_categories: 
           "channel": the close breaks above the highest high of the last ``channel``
                      ``setup_tf`` candles (a plain Donchian breakout: the comparison
                      that shows whether patterns add anything);
+          "hybrid":  channel breakouts for longs, pattern breakdowns for shorts (on v2,
+                     channel and pattern longs had the same edge per entry, but only
+                     pattern shorts beat random entries);
       - confluence: at least ``min_categories`` categories agree (``pattern_confluence``).
     Exit: ``exit_channel`` > 0 closes a long when the close falls below the lowest
     low of the last ``exit_channel`` ``setup_tf`` candles (shorts mirror), the
@@ -396,21 +399,24 @@ def pattern_trend(entry: str = "pattern", setup_tf: str = "4h", min_categories: 
     """
     from ..backtest.risk import RISK_PRESETS
 
-    if entry not in ("pattern", "channel"):
-        raise ValueError("entry must be 'pattern' or 'channel'")
+    if entry not in ("pattern", "channel", "hybrid"):
+        raise ValueError("entry must be 'pattern', 'channel' or 'hybrid'")
     conf_long, conf_short = pattern_confluence(min_categories, setup_tf, k_atr, trend_tf, momentum_tf, zone_lookback)
     levels = {}
+    p = dict(family=families, k_atr=k_atr, tf=setup_tf)
+    lvl = lambda which: pattern_level(which=which, **p).hold(setup_hold)
+    dc = dict(length=channel, tf=setup_tf)
     if entry == "pattern":
-        p = dict(family=families, k_atr=k_atr, tf=setup_tf)
         setup_long = pattern_signal(side="long", **p).within(setup_hold) & (close > high.rolling_max(entry_channel).shift(1))
-        setup_short = pattern_signal(side="short", **p).within(setup_hold) & (close < low.rolling_min(entry_channel).shift(1))
-        lvl = lambda which: pattern_level(which=which, **p).hold(setup_hold)
-        levels = dict(long_stop_level=lvl("long_stop"), short_stop_level=lvl("short_stop"),
-                      long_target_level=lvl("long_target"), short_target_level=lvl("short_target"),
-                      long_tp2_level=lvl("long_target"), short_tp2_level=lvl("short_target"))
+        levels.update(long_stop_level=lvl("long_stop"), long_target_level=lvl("long_target"),
+                      long_tp2_level=lvl("long_target"))
     else:
-        dc = dict(length=channel, tf=setup_tf)
         setup_long = close > ind("donchian", column=f"dc_upper_{channel}", **dc)
+    if entry in ("pattern", "hybrid"):
+        setup_short = pattern_signal(side="short", **p).within(setup_hold) & (close < low.rolling_min(entry_channel).shift(1))
+        levels.update(short_stop_level=lvl("short_stop"), short_target_level=lvl("short_target"),
+                      short_tp2_level=lvl("short_target"))
+    else:
         setup_short = close < ind("donchian", column=f"dc_lower_{channel}", **dc)
     long_entry, short_entry = setup_long & conf_long, setup_short & conf_short
     if trend_ma:
@@ -435,6 +441,52 @@ def pattern_trend(entry: str = "pattern", setup_tf: str = "4h", min_categories: 
     )
 
 
+FINALIST_SYSTEMS = ("ema100", "ema150", "ema200", "ema100_conf", "ema100_ma200", "ema100_pshort", "donchian")
+
+
+def trend_finalist(system: str = "ema100", slope_bars: int = 5, setup_tf: str = "4h", min_categories: int = 3,
+                   trend_ma: int = 200, families: str = "all", k_atr: float = 3.0) -> RuleStrategy:
+    """The simple trend benchmark and our building blocks added to it, one at a time (run on 4h candles).
+
+    system:
+      ema100 / ema150 / ema200  long while the close is above a rising EMA of that length
+                                (``ema_trend``, long side only); exit when it closes below
+      ema100_conf               ema100, entries also need ``min_categories`` confluence categories
+      ema100_ma200              ema100, entries also need the daily close above its ``trend_ma``-day average
+      ema100_pshort             ema100 longs, plus shorts on pattern breakdowns while the daily
+                                close is below its ``trend_ma``-day average (with confluence);
+                                shorts exit when the close goes back above the EMA
+      donchian                  Donchian 20/10 breakout, long side only
+    Default risk as ``donchian_breakout``: volatility-targeted size, 3 ATR stop, no target.
+    """
+    from dataclasses import replace
+
+    if system not in FINALIST_SYSTEMS:
+        raise ValueError(f"system must be one of {FINALIST_SYSTEMS}")
+    if system == "donchian":
+        base = donchian_breakout(entry=20, exit=10)
+    else:
+        base = ema_trend(length=int(system.split("_")[0][3:]), slope_bars=slope_bars)
+    s = replace(base, short_entry=None, short_exit=None, params=dict(base.params))
+    conf_long, conf_short = (pattern_confluence(min_categories, setup_tf, k_atr, "1d", setup_tf)
+                             if system in ("ema100_conf", "ema100_pshort") else (None, None))
+    up = price_close_tf("1d") > ind("sma", length=trend_ma, tf="1d")
+    if system == "ema100_conf":
+        s.long_entry = s.long_entry & conf_long
+    elif system == "ema100_ma200":
+        s.long_entry = s.long_entry & up
+    elif system == "ema100_pshort":
+        p = dict(family=families, k_atr=k_atr, tf=setup_tf)
+        s.short_entry = (pattern_signal(side="short", **p).within(2) & (close < low.rolling_min(2).shift(1))
+                         & conf_short & ~up)
+        s.short_exit = close > ind("ema", length=100)
+    s.name = f"finalist_{system}"
+    s.notes = f"{system} (trend benchmark and building blocks)"
+    s.params = dict(system=system, slope_bars=slope_bars, setup_tf=setup_tf, min_categories=min_categories,
+                    trend_ma=trend_ma, families=families, k_atr=k_atr)
+    return s
+
+
 def price_close_tf(tf):
     from .conditions import price
     return price("close", tf=tf)
@@ -443,6 +495,7 @@ def price_close_tf(tf):
 LIBRARY = {
     "multi_pattern": multi_pattern,
     "pattern_trend": pattern_trend,
+    "trend_finalist": trend_finalist,
     "mtf_confluence": mtf_confluence,
     "pattern_breakout": pattern_breakout,
     "donchian_breakout": donchian_breakout,

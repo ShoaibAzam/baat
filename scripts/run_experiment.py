@@ -36,6 +36,10 @@ def main() -> None:
     p.add_argument("--version", help="reference set to use, e.g. v2 (default: BAAT_REFERENCE_VERSION or v1)")
     p.add_argument("--split", help="override the experiment's split (train, validation, ...)")
     p.add_argument("--timeframes", help="override the experiment's timeframes, comma-separated (e.g. 4h,1d)")
+    p.add_argument("--start", help="evaluate only from this date, YYYY-MM-DD (within the split)")
+    p.add_argument("--end", help="evaluate only before this date, YYYY-MM-DD")
+    p.add_argument("--jobs", type=int, default=1,
+                   help="coins to test at the same time (one CPU core each); e.g. 8 on a 12-thread machine")
     p.add_argument("--no-log", action="store_true", help="don't append to the trial log (dry run)")
     p.add_argument("--out", type=Path, default=Path("output") / "experiments")
     p.add_argument("--show", action="store_true")
@@ -52,13 +56,22 @@ def main() -> None:
         exp.split = args.split
     if args.timeframes:
         exp.timeframes = [t.strip() for t in args.timeframes.split(",") if t.strip()]
+    if args.start:
+        exp.start = args.start
+    if args.end:
+        exp.end = args.end
+    overrides = {k: getattr(exp, k) for k in ("random_runs", "symbols", "version", "split", "timeframes",
+                                               "start", "end")}
     coins = ", ".join(exp.symbol_list())
     strategy_name = getattr(exp.strategy, "__name__", exp.strategy)
     print(f"Experiment {exp.name}: {strategy_name} on {coins} {exp.timeframes}, split {exp.split}, "
           f"{exp.folds} folds")
     if exp.notes:
         print(exp.notes)
-    res = run_experiment(exp, log_path=None if args.no_log else DEFAULT_LOG)
+    if exp.start or exp.end:
+        print(f"Evaluation window: {exp.start or 'split start'} to {exp.end or 'split end'}")
+    res = run_experiment(exp, log_path=None if args.no_log else DEFAULT_LOG, jobs=args.jobs,
+                         source=(args.file.resolve(), overrides))
     t = res.table
 
     print(f"\n{len(t)} combinations this run; {res.n_trials_total} trials counted for {coins} / {exp.split} "
@@ -97,6 +110,17 @@ def main() -> None:
         "reach 3R": show["reach_3r"].map(pct),
         "win gave back R": show["winners_gave_back_r"].map(lambda x: num(x, "{:.2f}")),
     }).to_string(index=False))
+    if "long_bull_trades" in show:
+        def cell(n, r):
+            return "-" if not n else f"{int(n)}, {r:+.2f}"
+        print("\nBy market regime (BTC above / below its 200-day average at entry): trades, average R")
+        print(pd.DataFrame({
+            "combination": show["label"],
+            "longs, bull": [cell(n, r) for n, r in zip(show["long_bull_trades"], show["long_bull_avg_r"])],
+            "longs, bear": [cell(n, r) for n, r in zip(show["long_bear_trades"], show["long_bear_avg_r"])],
+            "shorts, bull": [cell(n, r) for n, r in zip(show["short_bull_trades"], show["short_bull_avg_r"])],
+            "shorts, bear": [cell(n, r) for n, r in zip(show["short_bear_trades"], show["short_bear_avg_r"])],
+        }).to_string(index=False))
     if len(res.by_combination):
         s = res.by_combination.head(args.top)
         print("\nAcross coins (an edge should show up on most of them, not just one):")

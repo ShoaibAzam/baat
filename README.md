@@ -698,6 +698,28 @@ compares the two triggers with identical filters, stops and exits. If
 patterns don't beat a channel breakout, they belong as a filter rather than
 the entry.
 
+### Finalists, regimes, windows and speed
+
+```bash
+python scripts/run_experiment.py experiments/finalists_4h.py --version v3 --split train --jobs 8 --symbols "BTCUSDT,ETHUSDT,..."
+python scripts/run_experiment.py experiments/finalists_15m.py --version v3 --split train --jobs 8 --symbols "BTCUSDT,ETHUSDT,..."
+python scripts/summarize_experiment.py finalists_4h finalists_15m
+```
+
+- **Finalists:** the EMA trend benchmark (EMA 100/150/200 on 4h, long only),
+  our building blocks added to it one at a time (`trend_finalist`: confluence,
+  200-day filter, pattern shorts), Donchian, and the `pattern_trend` versions
+  (channel longs, both sides, `entry="hybrid"`: channel longs + pattern shorts).
+  `warmup_days=210` gives every strategy the same evaluation window per coin.
+- **Market regime:** each result is split by whether BTC was above or below
+  its 200-day average when the trade was entered (longs and shorts
+  separately); printed as "By market regime", and in the results CSV.
+- **`--start` / `--end`:** evaluate only a window inside the split, e.g.
+  `--start 2022-01-01 --end 2023-01-01` for the 2022 bear market.
+- **`--jobs N`:** test N coins at the same time (one CPU core each); results
+  are identical to a sequential run.
+- `summarize_experiment.py` combines several experiments into one table.
+
 ### Hypotheses are written down first
 
 `experiments/hypotheses/` holds each hypothesis to be tested on

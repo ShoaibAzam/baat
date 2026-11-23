@@ -49,4 +49,17 @@ trigger, long and short. Risk 1% per trade, stop 2 daily ATRs (`atr_tf="1d"`).
 
 ## Result
 
-_Not run yet._
+**Rejected on train, before any validation run (2026-11-23).** Criterion 4
+failed: with identical trend filter, confluence, stops and exits, plain 4h
+channel-breakout entries beat pattern entries (experiments/pattern_vs_channel.py):
+
+- v2, 5 coins: best channel setup median Sharpe 1.11, best pattern setup 0.62.
+- v3, 12 coins: best channel setup 0.93 (worst coin -1.11), best pattern setup 0.68.
+- Entry study, 33 coins: longs had the same edge per entry either way (channel 5x
+  more often); only pattern **shorts** beat random entries (+1.33% vs -0.45% after
+  one week, 758 entries), while channel shorts did not.
+
+Also: the channel version itself fell behind the plain EMA trend rule on 12 coins
+(EMA 100, 4h, long only: median Sharpe 1.16, worst coin -0.02). Validation was
+not spent. Successor: H1b (experiments/hypotheses/H1b.md), chosen from
+experiments/finalists_4h.py and finalists_15m.py.
