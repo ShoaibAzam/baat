@@ -718,7 +718,8 @@ python scripts/summarize_experiment.py finalists_4h finalists_15m
   `--start 2022-01-01 --end 2023-01-01` for the 2022 bear market.
 - **`--jobs N`:** test N coins at the same time (one CPU core each); results
   are identical to a sequential run.
-- `summarize_experiment.py` combines several experiments into one table.
+- `summarize_experiment.py` combines several experiments into one table;
+  `--regime` adds trades by BTC regime per system, totalled over all coins.
 
 ### Major S/R levels and range trading
 

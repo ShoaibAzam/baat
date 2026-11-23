@@ -56,7 +56,8 @@ blocks as additions to the simple rule instead.
 - `Experiment(start=..., end=...)` and `--start/--end`: evaluate a window of the split.
 - `--jobs N`: coins run in parallel processes ("spawn", as on Windows); the
   results match a sequential run (tested).
-- `summarize_experiment.py` combines several experiments' results.
+- `summarize_experiment.py` combines several experiments' results; `--regime`
+  totals trades by BTC regime per system over all coins.
 - H1 marked rejected (with the evidence); H1b drafted with its selection rule
   fixed before the finalists run.
 

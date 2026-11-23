@@ -97,3 +97,18 @@ def test_summarize_combines_files(tmp_path):
                          capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "4h | a" in out.stdout and "15m | b" in out.stdout
+
+
+def test_summarize_regime_table(tmp_path):
+    t = pd.DataFrame({"label": ["X | a", "Y | a"], "combination": "4h | a", "symbol": ["X", "Y"],
+                      "return": [0.1, 0.2], "max_dd": [-0.1, -0.2], "trades": [5, 6], "random_better": 0.0,
+                      "buy_hold": 0.0, "sharpe_ann": [1.0, 2.0]})
+    for side in ("long", "short"):
+        for reg in ("bull", "bear"):
+            t[f"{side}_{reg}_trades"] = [2, 0] if side == "short" else [3, 1]
+            t[f"{side}_{reg}_sum_r"] = [1.0, 0.0] if side == "short" else [1.5, -0.5]
+    t.to_csv(tmp_path / "one-20260101-000000.csv", index=False)
+    out = subprocess.run([sys.executable, "scripts/summarize_experiment.py", "one", "--dir", str(tmp_path), "--regime"],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert "4, +0.25R, 1/2 coins +" in out.stdout and "2, +0.50R, 1/1 coins +" in out.stdout

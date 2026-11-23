@@ -8,6 +8,7 @@ into one table, e.g. both finalist files.
 Examples:
     python scripts/summarize_experiment.py pattern_vs_channel
     python scripts/summarize_experiment.py finalists_4h finalists_15m
+    python scripts/summarize_experiment.py finalists_4h finalists_15m --regime
     python scripts/summarize_experiment.py output/experiments/pattern_vs_channel-20261123-101500.csv --sort median_sharpe
 """
 
@@ -29,6 +30,8 @@ def main() -> None:
     p.add_argument("--sort", default="median_sharpe",
                    choices=["median_sharpe", "median_return", "symbols_profitable", "median_ret_dd", "worst_sharpe"])
     p.add_argument("--top", type=int, default=30)
+    p.add_argument("--regime", action="store_true",
+                   help="also show trades by BTC regime (above/below its 200-day average), totalled over coins")
     args = p.parse_args()
 
     frames, paths = [], []
@@ -71,6 +74,33 @@ def main() -> None:
         "med max DD": s["median_max_dd"].map(fmt("{:.0%}")),
         "trades": s["trades"],
     }).to_string(index=False))
+
+    if args.regime:
+        print_regime(t, list(s["combination"]))
+
+
+def print_regime(t: pd.DataFrame, order: list) -> None:
+    """Trades by BTC regime at entry, totalled over coins: count, average R, coins with a positive total."""
+    groups = [(side, reg) for side in ("long", "short") for reg in ("bull", "bear")]
+    if f"long_bull_trades" not in t:
+        print("\nNo regime columns in these results (run before the regime split was added, "
+              "or BTCUSDT isn't in the reference set).")
+        return
+    rows = []
+    for combo in order:
+        g = t[t["combination"] == combo]
+        row = {"combination": combo}
+        for side, reg in groups:
+            n = g[f"{side}_{reg}_trades"].fillna(0)
+            total_r = g[f"{side}_{reg}_sum_r"].fillna(0)
+            k = int(n.sum())
+            has = n > 0
+            row[f"{side}s, {reg}"] = ("-" if not k else
+                                       f"{k}, {total_r.sum() / k:+.2f}R, {int((total_r[has] > 0).sum())}/{int(has.sum())} coins +")
+        rows.append(row)
+    print("\nBy BTC regime at entry (BTC above / below its 200-day average), all coins together:")
+    print("each cell: trades, average R per trade, coins where that group made money")
+    print(pd.DataFrame(rows).to_string(index=False))
 
 
 if __name__ == "__main__":
