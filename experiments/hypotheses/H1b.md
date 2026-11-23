@@ -108,5 +108,35 @@ with a -49% drawdown. Returns were lumpy (31% of months positive; best month
 +27%). Single coins: median Sharpe 0.81, 21/29 profitable; worst XMR and BLZ
 (-1.10). Calendar 2024 +42.1%, January 2025 -2.0%.
 
-Next, per the plan above: one holdout run (2025-12-01 onwards), same system
-and criteria; then paper trading.
+**Holdout: FAILED criteria 1 and 4 (run 2026-11-23, one run per case, no changes).**
+27 coins traded (OCEAN, BLZ and the coins that collapsed earlier had no data),
+2025-12-02 to 2026-11-18, a bear market: BTC was below its 200-day average on
+266 of 351 days.
+
+| | Base case | Harsh costs | Equal-weight hold | BTC hold |
+|---|---|---|---|---|
+| Total return | +2.8% | -2.7% | -34.3% | -25.6% |
+| Sharpe | 0.27 | -0.11 | -0.39 | -0.47 |
+| Worst drawdown | -12.4% | -15.0% | -48.1% | -39.5% |
+| Calmar | 0.24 | -0.18 | -0.73 | -0.67 |
+| Months positive | 25.0% | 16.7% | 41.7% | 50.0% |
+
+1. Base return > 0 and Sharpe > 0.5: +2.8%, **Sharpe 0.27: fail.**
+2. Base worst drawdown no worse than -25%: -12.4%: pass.
+3. Base Calmar above equal-weight hold's: 0.24 vs -0.73: pass.
+4. Harsh-cost return > 0: **-2.7%: fail.**
+5. By BTC regime: 85 bull days (Sharpe 1.91, +58.7%/yr), 266 bear days
+   (Sharpe -1.12, -10.3%/yr).
+
+Reading: the system protected capital in a bear year (+2.8% vs -34% for
+holding the same coins, worst drawdown -12% vs -48%) but did not make money
+in it; its gains come from bull phases. Together with train (2022: -7%) the
+evidence is that it is a bull-market capturer with crash protection, not an
+all-weather earner. Its "earns in bear markets" result on train/validation
+(regime split by BTC) did not hold here. Single coins: median Sharpe 0.06,
+13/27 profitable.
+
+**Status: H1b rejected by its own holdout criteria.** Validation and holdout
+now count as seen for any successor. No untouched historical data is left
+(except the `seen` split, Feb-Nov 2025, untouched for all coins but BTC), so
+a successor's real test is forward (paper) trading.

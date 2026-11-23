@@ -11,17 +11,26 @@ Tags used below:
 
 ## Next up
 
-1. H1b passed validation; owner runs it once on holdout (2025-12-01 onwards),
-   same two commands with --split holdout; result recorded in H1b.md
-2. If it passes: paper trading on an exchange you can legitimately use (a
-   live-signal runner is the next build); still open: per-family entry
-   studies, 5m check
+1. Decide the successor (H2) and how to test it forward: a live-signal
+   paper-trading runner is needed either way
+2. Still open: per-family entry studies, 5m check
 2. Phase C: daily/weekly level awareness, range trading (regime-switched)
 3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
 4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: H1b failed its holdout
+
+Holdout (2025-12 to 2026-11, 27 coins, mostly a bear market): base case
++2.8% (Sharpe 0.27, worst drawdown -12.4%) against -34% for equal-weight
+hold; harsh costs -2.7%. Criteria 1 (Sharpe > 0.5) and 4 (harsh-cost return
+> 0) failed, so H1b is rejected by its own rules: it protects capital in bear
+markets but doesn't earn in them. All historical splits are now seen; any
+successor is tested forward (paper trading).
 
 ---
 
