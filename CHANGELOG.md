@@ -18,6 +18,18 @@ Tags used below:
 
 ---
 
+## 2026-11-24: H5 (funding carry) failed its criteria on v4, but the edge carried over
+
+v4 use 3 (bar 0.983): 55 coins traded. +9.7%/yr, Sharpe 1.17, worst drawdown
+-15.9% (hold -5.9%/yr, -92%); 6 of 7 years and 98% of coins profitable;
+probabilistic Sharpe 0.999. Failed the pre-set "smooth, low-risk" criteria
+(Sharpe >= 2, drawdown no worse than -10%). On altcoins the spot-perp hedge
+is much looser than on the research coins (Sharpe 7.4, -0.4% there), so
+carry there is a real medium-risk return, not a near-riskless one.
+v4 has 2 uses left.
+
+---
+
 ## 2026-11-23: H5 passed the gate; H5.md written (test on v4)
 
 "Carry: enter 10%, exit 3%, 5 coins, 7-day signal, no leverage": +6.1%/yr,

@@ -1007,7 +1007,9 @@ lost in bear markets (momentum crashes when shorted losers rebound).
 **H5 exploration (funding carry, research coins):** +6.5-8.2%/yr with worst
 drawdowns of -0.4% to -2.8% across all settings (always-hedged baseline
 +3.1%); mostly earned in 2021, close to zero in 2025-26. Real but small; a
-steady component, with exchange and squeeze risks the data can't show.
+steady component, with exchange and squeeze risks the data can't show. **On v4 (H5 test):**
++9.7%/yr but Sharpe 1.17 and a -16% worst drawdown: failed its "low-risk"
+criteria, though the edge itself held (98% of coins profitable).
 
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
