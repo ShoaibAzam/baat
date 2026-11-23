@@ -32,7 +32,9 @@ trigger, long and short. Risk 1% per trade, stop 2 daily ATRs (`atr_tf="1d"`).
 
 - Exit: _one of: 3R target / 2-daily-ATR trail after 1R / 20-candle 4h channel /
   one week; chosen by median Sharpe across coins in experiments/pattern_vs_channel.py_
-- Stop: _2 daily ATRs unless the stop study shows a clearly better size_
+- Stop: _1 or 2 daily ATRs, by median Sharpe in pattern_vs_channel.py (the stop
+  study on a one-week hold: pattern stop +0.26R per entry, 1 daily ATR +0.39R,
+  2 daily ATRs +0.27R, with-trend entries)_
 - Commit of the final configuration: _hash_
 
 ## Success on validation (2024-01-01 to 2025-02-01), all of:
