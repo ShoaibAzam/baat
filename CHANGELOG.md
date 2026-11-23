@@ -11,8 +11,10 @@ Tags used below:
 
 ## Next up
 
-1. Funding carry (H5) on the research coins (needs v3spot import)
-2. Liquidation-flush entry study (goal 2); trend on leaders chosen by rule (vault A)
+1. H6: trend on the market leaders chosen by rule (top 5 by volume): explore on
+   research coins, gate "EMA 150, top 5 by volume", test once on vault A (2017-2019)
+2. Then the combination: trend on leaders + carry on idle cash, against GOALS.md
+3. Liquidation-flush entry study (goal 2)
 3. Paper-trading runner (another machine) for the execution check
 4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
 
