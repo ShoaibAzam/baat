@@ -80,7 +80,7 @@ def main() -> None:
                 continue
             s = funding_summary(load_funding(sym))
             if s:
-                print(f"{sym:<14}{s['start']:%Y-%m-%d}{s['end']:>12%Y-%m-%d}{s['mean_per_year']:>+10.1%}"
+                print(f"{sym:<14}{s['start']:%Y-%m-%d}{s['end'].strftime('%Y-%m-%d'):>12}{s['mean_per_year']:>+10.1%}"
                       f"{s['negative_share']:>10.0%}{s['max']:>10.3%}")
         print("  For reference: the 0.01%/8h baseline is about +11%/yr; the backtests assume it for every position.")
 
