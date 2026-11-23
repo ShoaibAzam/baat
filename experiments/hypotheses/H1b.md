@@ -80,4 +80,33 @@ counts as seen for any successor.
 
 ## Result
 
-_Not run yet._
+**Validation: PASSED all five criteria (run 2026-11-23, one run per case, no changes).**
+29 coins traded (LUNA, SRM, HNT, TOMO had no data in the period; OCEAN and BLZ
+left at delisting; WIF and TAO joined after their warm-up), 2024-01-02 to
+2025-01-31.
+
+| | Base case | Harsh costs | Equal-weight hold | BTC hold |
+|---|---|---|---|---|
+| Total return | +39.2% | +30.4% | +84.1% | +131.5% |
+| Per year | +35.7% | +27.7% | +75.6% | +116.8% |
+| Sharpe | 1.59 | 1.29 | 1.13 | 1.74 |
+| Worst drawdown | -18.0% | -20.8% | -48.6% | -26.3% |
+| Calmar | 1.98 | 1.33 | 1.56 | 4.45 |
+| Months positive | 30.8% | 30.8% | 38.5% | 61.5% |
+
+1. Base return > 0 and Sharpe > 0.5: **+39.2%, 1.59: pass.**
+2. Base worst drawdown no worse than -25%: **-18.0%: pass.**
+3. Base Calmar above equal-weight hold's: **1.98 vs 1.56: pass.**
+4. Harsh-cost return > 0: **+30.4%: pass.**
+5. By BTC regime: 323 bull days (Sharpe 1.65, +40.7%/yr), 73 bear days
+   (Sharpe 1.55, +15.5%/yr). The bear sample is short (73 days); no claim
+   about prolonged bear markets is made from this period.
+
+Notes: 2024 was mostly a bull market; BTC buy-and-hold had a higher return
+and Sharpe (1.74) over these 13 months, and equal-weight hold a higher return
+with a -49% drawdown. Returns were lumpy (31% of months positive; best month
++27%). Single coins: median Sharpe 0.81, 21/29 profitable; worst XMR and BLZ
+(-1.10). Calendar 2024 +42.1%, January 2025 -2.0%.
+
+Next, per the plan above: one holdout run (2025-12-01 onwards), same system
+and criteria; then paper trading.

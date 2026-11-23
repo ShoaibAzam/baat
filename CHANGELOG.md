@@ -11,16 +11,27 @@ Tags used below:
 
 ## Next up
 
-1. Owner runs H1b on validation once (two commands: base and harsh costs), and the
-   result is recorded in experiments/hypotheses/H1b.md
-2. If it passes: one holdout run, then paper trading on an exchange you can
-   legitimately use; still open: per-family entry studies, 5m check
+1. H1b passed validation; owner runs it once on holdout (2025-12-01 onwards),
+   same two commands with --split holdout; result recorded in H1b.md
+2. If it passes: paper trading on an exchange you can legitimately use (a
+   live-signal runner is the next build); still open: per-family entry
+   studies, 5m check
 2. Phase C: daily/weekly level awareness, range trading (regime-switched)
 3. Phase D: 20-30 coins incl. delisted, then H1 on validation once
 4. Owner labels 30-50 detections per pattern family in the gallery (`experiments/labels/`);
    tune detectors against the labels; a loader for the funding-rate files
 5. A portfolio backtest (all coins at once, shared risk); then an exchange you
    can legitimately reach, and paper trading
+
+---
+
+## 2026-11-23: H1b passed validation
+
+One run per case on `validation` (2024-01 to 2025-01, 29 coins): base case
++39.2% (Sharpe 1.59, worst drawdown -18.0%, Calmar 1.98 vs 1.56 for
+equal-weight hold); harsh costs +30.4% (Sharpe 1.29). All five pre-set
+criteria passed; details and caveats in experiments/hypotheses/H1b.md.
+Next: one holdout run, then paper trading.
 
 ---
 
