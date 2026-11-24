@@ -30,7 +30,8 @@ from baat.cli import setup_console
 from baat.experiments.ml import build_features, evaluate, hourly_panel, information_coefficient, portfolio, \
     version_dict, walk_forward
 
-PERIODS = {"compare": ("2023-07-01", "2025-01-01"), "test": ("2025-01-01", "2026-07-01")}
+PERIODS = {"compare": ("2023-07-01", "2025-01-01"), "test": ("2025-01-01", "2026-07-01"),
+           "early": ("2022-01-01", "2023-07-01")}   # added after round 2: an extra out-of-sample window
 DATA_START = "2020-01-01"
 LOG = Path(__file__).resolve().parents[1] / "experiments" / "ml_trials.jsonl"
 
@@ -83,12 +84,15 @@ def logged_sharpes(path: Path) -> list[float]:
 def main() -> None:
     setup_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=["compare", "test"])
+    p.add_argument("stage", choices=["compare", "early", "test"],
+                   help="compare: the main comparison window; early: an extra, earlier out-of-sample window "
+                        "(models trained on 2020-21 only); test: once")
     p.add_argument("versions", type=Path, help="file defining VERSIONS = [Version(...), ...]")
     p.add_argument("--symbols-file", type=Path, required=True)
     p.add_argument("--hf-dir")
     p.add_argument("--version")
     p.add_argument("--only", help="run only versions whose name contains this text")
+    p.add_argument("--exact", action="store_true", help="--only must match the whole name")
     p.add_argument("--pick", help="test: the version to test")
     p.add_argument("--hypothesis", type=Path, help="test: the committed hypothesis file")
     p.add_argument("--yes", action="store_true")
@@ -98,7 +102,7 @@ def main() -> None:
 
     versions = runpy.run_path(str(args.versions))["VERSIONS"]
     if args.only:
-        versions = [v for v in versions if args.only.lower() in v.name.lower()]
+        versions = [v for v in versions if (v.name == args.only if args.exact else args.only.lower() in v.name.lower())]
     start, end = PERIODS[args.stage]
     if args.stage == "test":
         if not (args.pick and args.hypothesis):
@@ -139,8 +143,8 @@ def main() -> None:
         rows.append({"version": v.name, **ev})
         print(f"- {v.name}: IC {ev['ic']:+.4f} (t {ev['ic_t']:.1f}), {ev['cagr']:+.1%}/yr, Sharpe {ev['sharpe']:.2f}, "
               f"net {ev['net_bps']:+.1f} bps per rebalance ({time.time() - t1:.0f}s)", flush=True)
-        if args.stage == "compare":
-            rec = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": "compare",
+        if args.stage in ("compare", "early"):
+            rec = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": args.stage,
                    "version": version_dict(v), **{k: (None if isinstance(x, float) and math.isnan(x) else x)
                                                   for k, x in ev.items()}}
             args.log.parent.mkdir(parents=True, exist_ok=True)
@@ -162,7 +166,7 @@ def main() -> None:
                "sharpe", "max_dd", "bad_dd", "months_positive"]].to_string(index=False))
     print("ic: rank correlation of predictions with what happened (0 = none; 0.02-0.05 is useful at this "
           "scale); bps per rebalance; bad_dd: bad-luck worst loss over 10 years")
-    if args.stage == "compare":
+    if args.stage in ("compare", "early"):
         from baat.experiments.stats import expected_max_sharpe
         srs = [x for x in logged_sharpes(args.log) if x == x]
         if len(srs) >= 2:

@@ -26,3 +26,19 @@ VERSIONS += [
     Version("lgbm, 4h, smoothed 2 days, band 40%", model="lgbm", smooth=12, band=0.4),
     Version("lgbm, 24h, band 40%", model="lgbm", horizon=24, band=0.4),
 ]
+
+# Round 3 (added after round 2): robustness of "lgbm, 24h, band 40%" (+47%/yr, Sharpe 1.28 in the
+# comparison window, chosen after seeing results): neighbouring settings, other seeds, a
+# volatility target. Also run on the extra early window (stage "early").
+VERSIONS += [
+    Version("lgbm, 24h, band 30%", model="lgbm", horizon=24, band=0.3),
+    Version("lgbm, 24h, band 50%", model="lgbm", horizon=24, band=0.5),
+    Version("lgbm, 12h, band 40%", model="lgbm", horizon=12, band=0.4),
+    Version("lgbm, 24h, top/bottom 10%, band 30%", model="lgbm", horizon=24, quantile=0.1, band=0.3),
+    Version("lgbm, 24h, top/bottom 30%, band 50%", model="lgbm", horizon=24, quantile=0.3, band=0.5),
+    Version("lgbm, 24h, band 40%, seed 1", model="lgbm", horizon=24, band=0.4, seed=1),
+    Version("lgbm, 24h, band 40%, seed 2", model="lgbm", horizon=24, band=0.4, seed=2),
+    Version("lgbm, 24h, band 40%, 20% vol target", model="lgbm", horizon=24, band=0.4, vol_target=0.20),
+    Version("ridge, 24h, band 40%", model="ridge", horizon=24, band=0.4),
+    Version("random, 24h, band 40%", model="random", horizon=24, band=0.4),
+]
