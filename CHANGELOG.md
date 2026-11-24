@@ -11,12 +11,24 @@ Tags used below:
 
 ## Next up
 
-1. Decide on the ML + trend combination: it narrowly fails the gate
-   (deflated Sharpe, PBO 0.33, months 53%) with probabilistic Sharpe 0.996;
-   options: one test on research-2025 as a recorded override, or forward
-   paper trading
+1. H7 failed on 2025-26. The ML signal persists (IC +0.035) but the
+   portfolio loses after costs: work on monetisation (cost-aware trading,
+   maker execution) only on design data; respect the gate (3 overrides,
+   3 failures)
 2. Paper-trading runner (another machine) for whichever combination is chosen
 3. Still open: Hyperliquid liquidations, cross-market (stocks) check
+
+---
+
+## 2026-11-24: H7 (ML + trend combination) failed on 2025-26
+
+Owner-approved override of the narrow gate fail; one run on research-2025
+(research coins, 2025-01 to 2026-06; bar 0.95): combination -2.9%/yr,
+Sharpe -0.19, worst drawdown -17.0% (2025 +5.2%, 2026 H1 -9.1%); ML book
+-10.5%/yr, Sharpe -0.37, although its IC stayed +0.035 on the unseen data;
+trend top 5 +0.4%/yr. Probabilistic Sharpe 0.41. The prediction signal is
+real and persistent; turning it into profit after costs is not. Third gate
+override, third failed test: the gate's verdicts have been right each time.
 
 ---
 

@@ -1043,7 +1043,7 @@ every year positive; with a 20% carry sleeve +22%/yr, Sharpe 1.52, -17%. The
 two parts correlate -0.06. It passes cross-validation (28/28 splits
 positive), beats random-ranking books (p 0.02) and has a 99.6% probability of
 a positive true Sharpe, but fails the deflated Sharpe (31 trials), PBO (0.33)
-and monthly breadth (53%), so it has not been tested on 2025-26 yet.
+and monthly breadth (53%). **Tested anyway on 2025-26 (H7, owner's override): failed**, -2.9%/yr, Sharpe -0.19, worst -17%; the ML predictions kept their accuracy (IC +0.035) but the book lost after costs, and trend earned nothing in the bear market.
 
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
