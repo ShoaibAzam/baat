@@ -20,6 +20,38 @@ Tags used below:
 
 ---
 
+## 2026-11-24: ML ranking model (LightGBM), rounds 1-3: a real predictive signal, thin after costs
+
+`baat.experiments.ml`, `scripts/ml_model.py`, `experiments/ml_versions.py`:
+hourly features (returns over 1-168h, volatility, range, volume, distance
+from averages and 72h high/low, BTC state, hour/weekday, cross-sectional
+ranks) for the 33 research coins (1m futures candles, Hugging Face), target
+= next-N-hour return relative to the other coins, LightGBM re-trained every
+3 months walk-forward, long top 20% / short bottom 20%, taker costs and
+funding. Periods fixed before training: compare 2023-07 to 2024-12, test
+2025-01 to 2026-06 (once; test set "research-2025"); an extra early window
+2022-01 to 2023-06 (models trained on 2020-21 only) was added after round 2.
+All versions logged in `experiments/ml_trials.jsonl`.
+
+- **Predictive signal is real and stable:** LightGBM's information
+  coefficient (rank correlation of predictions with what happened) +0.039
+  at 4h (t 8.8), +0.031 at 12h, +0.024 at 24h in the compare window, and
+  +0.030 to +0.051 in the early window; other seeds +0.020 to +0.032.
+  Random rankings about 0; linear (ridge) +0.014 at 4h but negative at 24h;
+  24h momentum -0.027 (short-term reversal across coins).
+- **Costs decide the portfolio:** rebalancing every 4h turns over the whole
+  book (costs 8.7 bps vs 4.5 gross per rebalance: -62%/yr). Smoothing the
+  predictions kills the short-lived signal. A holding band (keep a coin while
+  it stays in the top / bottom 40%) at 24h works best.
+- "24h, band 40%" (chosen after round 2): compare +47%/yr, Sharpe 1.28,
+  worst drawdown -30%; but neighbours 0.44-0.95, seeds 1.14-1.48, and in the
+  early window only Sharpe 0.11. Across settings and both windows the
+  portfolio Sharpe is roughly 0.3-0.9 (12h band 40%: 0.44 and 0.54, the most
+  consistent). Probabilistic Sharpe of the pick 0.94; after 11+ versions not
+  significant. Not ready for the test period.
+
+---
+
 ## 2026-11-24: Quick check: "levered in bull, cash in bear" on BTC / ETH (200-day average)
 
 Exploratory, on seen data (BTC and ETH futures, 2020-07 to 2026-11, daily,
