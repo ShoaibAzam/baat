@@ -102,12 +102,15 @@ def main() -> None:
     panel = pd.concat([pd.read_parquet(args.out / "panel-compare.parquet")])
     feats = build_features(panel, v.horizon, [v.rebalance or v.horizon],
                            derivs_dir=args.derivs_dir if v.derivs else None)
-    null = []
+    null, null_daily = [], {}
     for k in range(1, args.permutations + 1):
         rv = type(v)(**{**v.__dict__, "name": "null", "model": "random", "seed": k, "seeds": ()})
         r = pd.concat([portfolio(walk_forward(feats, rv, a, b), rv) for a, b in
                        (("2022-01-01", "2023-07-01"), ("2023-07-01", "2025-01-01"))])
-        null.append(sharpe(to_daily(r["net"])))
+        nd = to_daily(r["net"])
+        null.append(sharpe(nd))
+        null_daily[f"null_{k}"] = nd
+    pd.DataFrame(null_daily).to_csv(args.out / f"null-daily-{stem(pick)}.csv")   # for the combination gate
     null = np.array(null)
     pval = (1 + np.sum(null >= s_pick)) / (len(null) + 1)
     checks.append(("Permutation (random rankings)", pval, pval <= 0.05,
