@@ -102,6 +102,8 @@ class Version:
     features: list = field(default_factory=lambda: list(FEATURES))
     params: dict = field(default_factory=dict)
     vol_target: float | None = None
+    smooth: int = 1                     # average each coin's predictions over this many rebalances
+    band: float | None = None           # keep a holding while it stays within this top/bottom share
     min_coins: int = 8
     seed: int = 0
 
@@ -167,15 +169,28 @@ def portfolio(p: pd.DataFrame, v: Version) -> pd.DataFrame:
     """Returns per rebalance (gross, costs, net) from the predictions."""
     rows, prev = [], pd.Series(dtype=float)
     fund_per_period = 0.0001 * v.horizon / 8
+    p = p.sort_values(["symbol", "time"]).copy()
+    if v.smooth > 1:
+        p["pred"] = p.groupby("symbol")["pred"].transform(lambda x: x.ewm(span=v.smooth, adjust=False).mean())
+    held_long, held_short = set(), set()
     for t, g in p.dropna(subset=["fwd"]).groupby("time"):
         g = g.sort_values("pred")
+        syms = list(g["symbol"])
         n = max(1, int(np.floor(len(g) * v.quantile)))
+        top, bottom = syms[-n:], syms[:n]
+        if v.band:
+            nb = max(n, int(np.floor(len(g) * v.band)))
+            keep_l = [s for s in syms[-nb:] if s in held_long]
+            keep_s = [s for s in syms[:nb] if s in held_short]
+            top = keep_l + [s for s in reversed(syms) if s not in keep_l][: max(0, n - len(keep_l))]
+            bottom = keep_s + [s for s in syms if s not in keep_s and s not in top][: max(0, n - len(keep_s))]
+        held_long, held_short = set(top), set(bottom)
         w = pd.Series(0.0, index=g["symbol"].to_numpy())
         if v.long_only:
-            w.iloc[-n:] = 1.0 / n
+            w[top] = 1.0 / len(top)
         else:
-            w.iloc[-n:] = 0.5 / n
-            w.iloc[:n] = -0.5 / n
+            w[top] = 0.5 / len(top)
+            w[bottom] = -0.5 / len(bottom)
         fwd = pd.Series(g["fwd"].to_numpy(), index=w.index)
         gross = float((w * fwd).sum())
         allsym = w.index.union(prev.index)

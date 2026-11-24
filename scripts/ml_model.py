@@ -65,10 +65,19 @@ def load_panel(args, end: str, cache: Path) -> pd.DataFrame:
 
 
 def logged_sharpes(path: Path) -> list[float]:
+    """Sharpe ratios of logged learned versions (lgbm, ridge): the trials that count for the luck
+    benchmark. The random and momentum comparisons aren't candidates and would distort it."""
     if not path.exists():
         return []
-    return [json.loads(x)["sharpe"] for x in path.read_text(encoding="utf-8").splitlines()
-            if x.strip() and json.loads(x).get("stage") == "compare" and json.loads(x).get("sharpe") is not None]
+    out = []
+    for x in path.read_text(encoding="utf-8").splitlines():
+        if not x.strip():
+            continue
+        r = json.loads(x)
+        if r.get("stage") == "compare" and r.get("sharpe") is not None and \
+                r.get("version", {}).get("model") in ("lgbm", "ridge"):
+            out.append(r["sharpe"])
+    return out
 
 
 def main() -> None:
