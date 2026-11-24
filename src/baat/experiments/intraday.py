@@ -168,7 +168,7 @@ def summarize(tr: pd.DataFrame, n_configs: int, days: float) -> pd.DataFrame:
             net_m = gross - 2 * MAKER_FEE_BPS
             n = len(g)
             se = gross.std(ddof=1) / np.sqrt(n) if n > 1 else np.nan
-            month = net_t.groupby(g["time"].dt.to_period("M")).mean()
+            month = net_t.groupby(g["time"].dt.tz_localize(None).dt.to_period("M")).mean()
             coin = net_t.groupby(g["symbol"]).mean()
             rows.append({"config": cfg, "direction": direction, "trades": n, "trades_per_day": n / days,
                          "gross_bps": gross.mean(), "t_gross": gross.mean() / se if se else np.nan,
