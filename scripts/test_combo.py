@@ -13,11 +13,9 @@ Example:
 """
 
 import argparse
-import math
 import runpy
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 from scipy.stats import kurtosis, skew
 
@@ -78,7 +76,7 @@ def main() -> None:
     trend = pd.read_csv(args.trend_daily, index_col=0, parse_dates=True)[args.trend_col]
     idx = ml.index
     both = pd.DataFrame({"trend": trend.reindex(idx), "ml": ml})
-    acct, shares = combine(both, "risk_parity")
+    acct, _ = combine(both, "risk_parity")
     args.out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"combo": acct, "ml": ml, "trend": both["trend"]}).to_csv(args.out / "test-daily.csv")
 
@@ -87,7 +85,6 @@ def main() -> None:
     psr = probabilistic_sharpe(sr, len(d), float(skew(d)), float(kurtosis(d, fisher=False)))
     s = _stats(acct)
     years = (1 + acct).groupby(acct.index.year).prod() - 1
-    hold = _stats(both["trend"].dropna())
     stats = {"sharpe": s["sharpe"], "cagr": s["cagr"], "max_dd": s["max_dd"], "calmar": s["calmar"],
              "hold_calmar": float("nan"), "positive_years": int((years > 0).sum()), "years": len(years),
              "positive_years_share": float((years > 0).mean()), "coins_profitable_share": float("nan"), "psr": psr,
@@ -111,7 +108,6 @@ def main() -> None:
         vs = "-" if val is None or val != val else (f"{val:.3f}" if "Probabilistic" in c["criterion"] else
                                                     f"{val:.2f}" if "Sharpe" in c["criterion"] else f"{val:.1%}")
         print(f"| {c['criterion']} | {vs} | {c['required']} | {'pass' if c['passed'] else 'FAIL'} |")
-    del hold, shares, np, math
 
 
 if __name__ == "__main__":
