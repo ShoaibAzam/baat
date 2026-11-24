@@ -158,7 +158,9 @@ def main() -> None:
             args.log.parent.mkdir(parents=True, exist_ok=True)
             with open(args.log, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec) + "\n")
-        r.to_csv(args.out / f"{args.stage}-{v.name.replace(' ', '_').replace('/', '-')}.csv")
+        stem = f"{args.stage}-{v.name.replace(' ', '_').replace('/', '-')}"
+        r.to_csv(args.out / f"{stem}.csv")
+        pr.to_parquet(args.out / f"{stem}-predictions.parquet")      # per coin and rebalance, for combinations
     t = pd.DataFrame(rows)
     if t.empty:
         return
