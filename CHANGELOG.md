@@ -20,6 +20,21 @@ Tags used below:
 
 ---
 
+## 2026-11-24: Quick check: "levered in bull, cash in bear" on BTC / ETH (200-day average)
+
+Exploratory, on seen data (BTC and ETH futures, 2020-07 to 2026-11, daily,
+0.01%/8h funding and 0.07% per change). BTC hold +35.8%/yr, Sharpe 0.82,
+worst drawdown -77%. Timing with the 200-day average: 1x +29.2%, Sharpe 0.81,
+-66%; 1.5x +37.2%, -82%; 2x +39.1%, -91%. 100-day 1.5x: Sharpe 0.99, -56%;
+300-day: 0.69, -86%. ETH 200-day 1x: Sharpe 1.02, -60%, but 100 / 300 days
+0.79 / 0.65. The daily average reacts too slowly to crashes (2021: BTC fell
+~50% while still above it), results swing with the average's length, and
+leverage multiplies the drawdowns. The 4h EMA trend systems with volatility
+sizing and stops (H1b, H6: drawdowns about -20%) are the better form of
+this idea, and already tested.
+
+---
+
 ## 2026-11-24: Limit-order fades (1m simulation), design 2022-2023: better than market orders, still no pass
 
 `scripts/limit_fade_scan.py` (rules fixed before running): 5 fade signals x
