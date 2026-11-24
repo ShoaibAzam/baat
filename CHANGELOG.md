@@ -20,6 +20,33 @@ Tags used below:
 
 ---
 
+## 2026-11-24: Intraday scan (1m / 5m / 15m), design 2022-2023: nothing beats taker costs; fading extremes is real before costs
+
+`scripts/intraday_scan.py` (rules fixed before running): 31 research coins
+with 1m futures candles 2022-2023 (Hugging Face rogerdehe), 120 signal
+configurations x 2 directions, 6.3 million trades. **0 configurations passed**
+(net of taker costs > 0 with t above the luck-adjusted 3.71, 60% of months,
+55% of coins); the test period was not run.
+
+- The top rows by net bps (VWAP stretch z=3: +400-490 bps per trade) were a
+  few dozen trades, mostly in the first hour after the UTC-midnight VWAP
+  reset plus the LUNA crash: outliers, t about 1.
+- Signals that trade often: fading extremes has a real gross edge on 15m:
+  flush fade (range >= 4x average on 4x volume, hold 6) +15.5 bps per trade,
+  t 7.2, 14 trades a day; 3-candle reversal (z 4, hold 6) +28 bps (t 2.5);
+  VWAP z 2 on 1m, hold 12, +18.8 bps (t 4.8). That is about the size of taker
+  costs (16 bps round trip on altcoins), so net is about zero; with maker
+  fees (4 bps) net +6 to +12 bps, if limit orders fill (optimistic: fades get
+  filled most when the move continues). BTC-to-altcoin lead-lag: under 10 bps
+  gross. Following moves instead of fading: worse.
+- Hour of day (UTC, pooled): 00:00 +5.1 bps, 21:00 -6.7, 22-23 +4; real
+  (|t| > 3) but far below costs on their own.
+
+Next: simulate fades with limit orders on 1m candles (entry only if price
+trades through the limit; models the adverse fills).
+
+---
+
 ## 2026-11-24: Short-term order flow (goal 2 feasibility): a real signal, far below costs
 
 Data: every BTCUSDT futures trade (Hugging Face `Obliviongt/binance-futures-aggtrades`,

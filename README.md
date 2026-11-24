@@ -1022,6 +1022,11 @@ the next 10-60 seconds, but by only 0.1-0.25 bps per trade, against 4 bps
 (maker) to 10 bps (taker) round-trip costs. Not tradeable at retail fees
 (`scripts/flow_study.py`).
 
+**Intraday scan (1m/5m/15m, 31 coins, 2022-2023):** no signal beats taker
+costs. Fading extreme moves (big flush candles, 3-candle reversals, VWAP
+stretch) earns 15-28 bps per trade before costs on 15m, about what taker
+fees and slippage cost; limit-order entries are the next thing to test.
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,
