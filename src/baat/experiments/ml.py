@@ -134,9 +134,9 @@ def add_derivs(d: pd.DataFrame, raw_dir) -> pd.DataFrame:
         if _read_any(raw / f"{sym}_metrics.parquet") is not None:
             m = read_metrics(raw / f"{sym}_metrics.parquet")
             if "open_interest_value" in m:
-                oi = m["open_interest_value"].resample("1h", label="left").last()
-                f["oi_chg_24"] = (oi / oi.shift(24) - 1).reindex(hours).to_numpy()
-                f["oi_chg_72"] = (oi / oi.shift(72) - 1).reindex(hours).to_numpy()
+                oi = m["open_interest_value"].where(m["open_interest_value"] > 0).resample("1h", label="left").last()
+                f["oi_chg_24"] = (oi / oi.shift(24) - 1).clip(-0.9, 5).reindex(hours).to_numpy()
+                f["oi_chg_72"] = (oi / oi.shift(72) - 1).clip(-0.9, 5).reindex(hours).to_numpy()
             if "account_ratio" in m:
                 ls = m["account_ratio"].resample("1h", label="left").last()
                 f["ls_ratio_z"] = ((ls - ls.rolling(168, min_periods=24).mean())
