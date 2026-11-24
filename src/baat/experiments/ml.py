@@ -118,9 +118,10 @@ def _fit_predict(v: Version, train: pd.DataFrame, test: pd.DataFrame) -> np.ndar
     y = y.clip(lo, hi)
     if v.model == "lgbm":
         import lightgbm as lgb
-        m = lgb.LGBMRegressor(**{**LGBM_DEFAULTS, **v.params, "random_state": v.seed})
-        m.fit(X, y)
-        return m.predict(Xt)
+        prm = {**LGBM_DEFAULTS, **v.params, "seed": v.seed}
+        rounds = prm.pop("n_estimators")
+        booster = lgb.train(prm, lgb.Dataset(X, label=y), num_boost_round=rounds)
+        return booster.predict(Xt)
     if v.model == "ridge":
         mu, sd = X.mean(), X.std().replace(0, 1)
         A = ((X - mu) / sd).fillna(0).to_numpy()
