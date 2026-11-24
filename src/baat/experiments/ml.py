@@ -178,6 +178,7 @@ class Version:
     vol_target: float | None = None
     rebalance: int | None = None        # hours between rebalances (default: = horizon)
     seeds: tuple = ()                   # average LightGBM models trained with these seeds (default: one, ``seed``)
+    train_every: int = 1                # train on every n-th hour only (targets of neighbouring hours overlap)
     derivs: bool = False                # add the derivatives features
     smooth: int = 1                     # average each coin's predictions over this many rebalances
     band: float | None = None           # keep a holding while it stays within this top/bottom share
@@ -187,7 +188,7 @@ class Version:
 
 LGBM_DEFAULTS = dict(objective="huber", alpha=1.0, learning_rate=0.03, num_leaves=31, min_child_samples=2000,
                      feature_fraction=0.7, bagging_fraction=0.7, bagging_freq=1, lambda_l2=10.0,
-                     n_estimators=300, verbose=-1)
+                     n_estimators=300, verbose=-1, num_threads=4)
 
 
 def feature_list(v: "Version") -> list:
@@ -235,6 +236,9 @@ def walk_forward(d: pd.DataFrame, v: Version, start: str, end: str) -> pd.DataFr
     preds = []
     for a, b in zip(edges[:-1], edges[1:]):
         train = usable[(usable["time"] < a - pd.Timedelta(hours=v.horizon)) & usable["y"].notna()]
+        if v.train_every > 1:
+            th = (train["time"] - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(hours=1)
+            train = train[th % v.train_every == 0]
         test = usable[(usable["time"] >= a) & (usable["time"] < b)]
         reb = v.rebalance or v.horizon
         hrs = (test["time"] - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(hours=1)
