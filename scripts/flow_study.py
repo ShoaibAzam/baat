@@ -50,7 +50,7 @@ def main() -> None:
     args = p.parse_args()
     if args.stage == "test" and not args.thresholds:
         raise SystemExit("test needs --thresholds from the design run")
-    thr = ({int(k): v for k, v in json.loads(args.thresholds.read_text()).items()} if args.thresholds else None)
+    thr = ({int(k): v for k, v in json.loads(args.thresholds.read_text(encoding="utf-8")).items()} if args.thresholds else None)
 
     tables = []
     for f in args.files:
@@ -89,7 +89,7 @@ def main() -> None:
     allt.to_csv(args.out / f"{args.stage}-by-month.csv", index=False)
     summ.to_csv(args.out / f"{args.stage}-summary.csv", index=False)
     if args.stage == "design":
-        (args.out / "design-thresholds.json").write_text(json.dumps({str(k): v for k, v in thr.items()}))
+        (args.out / "design-thresholds.json").write_text(json.dumps({str(k): v for k, v in thr.items()}), encoding="utf-8")
         print(f"Cut-offs saved: {args.out / 'design-thresholds.json'}")
 
 
