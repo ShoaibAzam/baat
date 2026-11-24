@@ -19,6 +19,7 @@ Examples:
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +29,8 @@ from baat.experiments.flow import MAKER_RT_BPS, TAKER_RT_BPS, regular, seconds_f
 
 
 def load_seconds(path: Path) -> pd.DataFrame:
+    if path.name.endswith(".seconds.parquet"):          # already reduced to 1-second bars
+        return pd.read_parquet(path)
     cache = path.with_suffix(".seconds.parquet")
     if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
         return pd.read_parquet(cache)
@@ -58,7 +61,8 @@ def main() -> None:
         t, used = study(r, q=args.q, thresholds=thr)
         if thr is None:
             thr = used                       # the first design month fixes the cut-offs for the others
-        tables.append(t.assign(month=f.stem[-7:]))
+        m = re.search(r"\d{4}-\d{2}", f.name)
+        tables.append(t.assign(month=m.group(0) if m else f.name))
     allt = pd.concat(tables)
     keys = ["window_s", "horizon_s"]
     summ = allt.groupby(keys).apply(lambda g: pd.Series({
