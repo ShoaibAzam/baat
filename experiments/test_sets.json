@@ -74,5 +74,15 @@
     "extra_versions": [
       "vaultB4spot"
     ]
+  },
+  "research-2025": {
+    "kind": "reusable",
+    "version": null,
+    "universe": "experiments/universes/research_v3.txt",
+    "split": "2025-01-01 to 2026-07-01",
+    "max_uses": 5,
+    "alpha": 0.05,
+    "guard_symbols": false,
+    "description": "research coins, 2025-01 to 2026-07, for intraday and ML hypotheses designed on earlier years (1m data, not guarded by the loader)"
   }
 }
