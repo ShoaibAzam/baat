@@ -1025,7 +1025,7 @@ the next 10-60 seconds, but by only 0.1-0.25 bps per trade, against 4 bps
 **Intraday scan (1m/5m/15m, 31 coins, 2022-2023):** no signal beats taker
 costs. Fading extreme moves (big flush candles, 3-candle reversals, VWAP
 stretch) earns 15-28 bps per trade before costs on 15m, about what taker
-fees and slippage cost; limit-order entries are the next thing to test.
+fees and slippage cost; with limit-order entries (honest trade-through fills) they net only +3 to +6 bps per trade (t under 2); best: VWAP stretch on 5m, +17 bps net, t 2.7, 2 trades a day: not significant after 180 configurations.
 
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small

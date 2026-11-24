@@ -20,6 +20,30 @@ Tags used below:
 
 ---
 
+## 2026-11-24: Limit-order fades (1m simulation), design 2022-2023: better than market orders, still no pass
+
+`scripts/limit_fade_scan.py` (rules fixed before running): 5 fade signals x
+5m/15m x limit offset 0 / 0.25 / 0.5 average ranges x hold 3/6/12 candles x
+time or target exit = 180 configurations, 31 coins. Fills only when a later
+1-minute candle trades through the limit by 1 bp. **0 passes** (luck-adjusted
+t threshold 3.64); test period not run.
+
+- Limit entries turn the fades slightly positive after costs: flush fade
+  (15m, at the close, hold 6) +12.8 bps gross, 9.8 bps costs, +3.0 net, t 1.4,
+  14 trades a day; 3-candle reversal +3 to +6 net, t under 1.7.
+- Deeper limits (0.25-0.5 ranges away) fill 60-80% of the time and gain
+  little: the better price is mostly eaten by fills on moves that continue
+  (adverse selection, as expected).
+- Best: VWAP stretch (z 2) on 5m, entry at the close, take-profit at half
+  the candle's range or 30 minutes: +16.7 bps net per trade, t 2.7, 83% of
+  months and 71% of coins positive, but only 2 trades a day across 31 coins
+  and well short of the 3.64 needed after 180 configurations.
+
+Reading: at retail costs, candle-based short-term fading is at most a few
+bps per trade, not reliably distinguishable from zero.
+
+---
+
 ## 2026-11-24: Intraday scan (1m / 5m / 15m), design 2022-2023: nothing beats taker costs; fading extremes is real before costs
 
 `scripts/intraday_scan.py` (rules fixed before running): 31 research coins
