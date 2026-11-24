@@ -43,3 +43,28 @@ def to_daily(per_rebalance: pd.Series) -> pd.Series:
     s = per_rebalance.copy()
     s.index = pd.DatetimeIndex(s.index).floor("D")
     return (1 + s).groupby(level=0).prod() - 1
+
+
+def filtered(coin_daily: pd.DataFrame, preds: pd.DataFrame, keep: float = 0.5, cost: float = 0.0004) -> pd.Series:
+    """A per-coin strategy (e.g. the EMA trend system) traded only in coins the ML model ranks in its top
+    ``keep`` share that day; the other coins' shares sit in cash (no reallocation, so exposure falls).
+
+    ``coin_daily``: daily strategy returns per coin (NaN when the coin isn't in the portfolio).
+    ``preds``: ML predictions with columns time, symbol, pred (one row per coin per rebalance; a day uses
+    the latest prediction made on an earlier day). Switching a coin off or on costs ``cost`` on its
+    share (taker fee + slippage times a typical position size of about 60%).
+    """
+    p = preds.pivot_table(index="time", columns="symbol", values="pred")
+    p.index = pd.DatetimeIndex(p.index).floor("D")
+    p = p.groupby(level=0).last()
+    rank = p.rank(axis=1, pct=True)
+    # a prediction stamped at hour T uses that hour's close (T + 1h): apply it from the next day on
+    ok = (rank >= 1 - keep).astype(float).shift(1, freq="D").reindex(coin_daily.index, method="ffill")
+    ok = ok.reindex(columns=coin_daily.columns).fillna(0.0).astype(bool)
+    active = coin_daily.notna()
+    n = active.sum(axis=1).replace(0, np.nan)
+    share = active.div(n, axis=0)
+    use = share.where(ok & active, 0.0)
+    ret = (use * coin_daily.fillna(0.0)).sum(axis=1)
+    switches = (ok.astype(float).diff().abs() * share).sum(axis=1).fillna(0.0)
+    return ret - switches * cost
