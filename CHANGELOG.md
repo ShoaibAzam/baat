@@ -14,9 +14,31 @@ Tags used below:
 1. H6: trend on the market leaders chosen by rule (top 5 by volume): explore on
    research coins, gate "EMA 150, top 5 by volume", test once on vault A (2017-2019)
 2. Then the combination: trend on leaders + carry on idle cash, against GOALS.md
-3. Liquidation-flush entry study (goal 2)
+3. Goal 2: liquidation-flush study on 1m-5m (order-flow scalping ruled out by costs)
 3. Paper-trading runner (another machine) for the execution check
 4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
+
+---
+
+## 2026-11-24: Short-term order flow (goal 2 feasibility): a real signal, far below costs
+
+Data: every BTCUSDT futures trade (Hugging Face `Obliviongt/binance-futures-aggtrades`,
+a copy of Binance's aggTrades; checked against independent 1-minute futures
+candles: closes identical 99.95%, volume ratio 1.000), reduced to 1-second
+taker buy/sell volume (`baat.experiments.flow`, `scripts/flow_study.py`).
+Downloadable in the cloud session through Hugging Face's CDN.
+
+Design months 2025-01 to 2025-03 (split fixed in the script before looking):
+order-flow imbalance over the last 10 s predicts the next 10 s (t about 12),
+but trading the strongest 5% of seconds in its direction earns only
+**0.10-0.25 bps per trade gross** (best: 10 s window, 30 s hold, 750 trades a
+day, 52% hit rate), against round-trip costs of 4 bps with maker orders
+(assuming fills) and 10 bps with taker orders. Longer windows/holds: no
+signal. The edge is 15-40x smaller than retail fees; only near-zero-fee
+market makers can use it. The test months were not run (nothing to test).
+Goal 2 implication: plain order-flow scalping on BTC is not viable at retail
+costs; short-term ideas need moves of tens of bps (events, liquidation
+flushes), not seconds-scale flow.
 
 ---
 

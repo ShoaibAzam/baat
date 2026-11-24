@@ -1016,6 +1016,12 @@ criteria, though the edge itself held (98% of coins profitable).
 sidestepped the 2018 crash and caught 2019, but the edge was too small to
 prove on 1.8 years.
 
+**Short-term order flow (BTC futures trades, 1-second bars, 2025-01 to
+2025-03):** aggressive buying/selling over the last 10 seconds does predict
+the next 10-60 seconds, but by only 0.1-0.25 bps per trade, against 4 bps
+(maker) to 10 bps (taker) round-trip costs. Not tradeable at retail fees
+(`scripts/flow_study.py`).
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,
