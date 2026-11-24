@@ -42,3 +42,23 @@ VERSIONS += [
     Version("ridge, 24h, band 40%", model="ridge", horizon=24, band=0.4),
     Version("random, 24h, band 40%", model="random", horizon=24, band=0.4),
 ]
+
+# Round 4 (written 2026-11-24 before running it). Every version below is run on BOTH the compare
+# window (2023-07 to 2024-12) and the early window (2022-01 to 2023-06).
+# SELECTION RULE, fixed now: the round-4 version with the highest LOWER of its two Sharpe ratios is
+# the ML candidate for the gate; ties within 0.05 go to the simpler version (fewer seeds, no derivs).
+S3 = (0, 1, 2)
+VERSIONS += [
+    Version("R4 lgbm 24h band40 3seeds", model="lgbm", horizon=24, band=0.4, seeds=S3),
+    Version("R4 lgbm 24h band40 derivs", model="lgbm", horizon=24, band=0.4, derivs=True),
+    Version("R4 lgbm 24h band40 derivs 3seeds", model="lgbm", horizon=24, band=0.4, derivs=True, seeds=S3),
+    Version("R4 lgbm 12h-target daily band40 3seeds", model="lgbm", horizon=12, rebalance=24, band=0.4, seeds=S3),
+    Version("R4 lgbm 12h-target daily band40 derivs 3seeds", model="lgbm", horizon=12, rebalance=24, band=0.4,
+            derivs=True, seeds=S3),
+    Version("R4 lgbm 4h-target daily band40 derivs 3seeds", model="lgbm", horizon=4, rebalance=24, band=0.4,
+            derivs=True, seeds=S3),
+    Version("R4 lgbm 48h 2-day band40 derivs 3seeds", model="lgbm", horizon=48, rebalance=48, band=0.4,
+            derivs=True, seeds=S3),
+    Version("R4 lgbm 72h-target daily band40 derivs 3seeds", model="lgbm", horizon=72, rebalance=24, band=0.4,
+            derivs=True, seeds=S3),
+]

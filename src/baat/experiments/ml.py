@@ -49,8 +49,10 @@ def hourly_panel(m1: dict) -> pd.DataFrame:
 RANKED = ["r_1", "r_4", "r_24", "r_168", "vol_24", "volz", "dist_168"]
 
 
-def build_features(panel: pd.DataFrame, horizon: int) -> pd.DataFrame:
-    """Features and targets (``fwd``: raw forward return, ``y``: relative to the cross-section)."""
+def build_features(panel: pd.DataFrame, horizon: int, rebalances=(), derivs_dir=None) -> pd.DataFrame:
+    """Features and targets (``fwd``: raw forward return over ``horizon`` hours, ``y``: relative to the
+    cross-section; ``fwd_r{k}``: forward return over each rebalancing interval k, for the portfolio).
+    With ``derivs_dir``, derivatives features are added (``add_derivs``)."""
     out = []
     for sym, g in panel.groupby("symbol", sort=False):
         g = g.set_index("time").sort_index()
@@ -70,6 +72,8 @@ def build_features(panel: pd.DataFrame, horizon: int) -> pd.DataFrame:
         f["from_high_72"] = np.log(c / g["high"].rolling(72).max())
         f["from_low_72"] = np.log(c / g["low"].rolling(72).min())
         f["fwd"] = c.shift(-horizon) / c - 1
+        for k in set(rebalances) | {horizon}:
+            f[f"fwd_r{k}"] = c.shift(-k) / c - 1
         f["symbol"] = sym
         out.append(f)
     d = pd.concat(out).reset_index().rename(columns={"index": "time"})
@@ -83,6 +87,76 @@ def build_features(panel: pd.DataFrame, horizon: int) -> pd.DataFrame:
         d[f"rank_{col}"] = grp[col].rank(pct=True)
     d["n_coins"] = grp["symbol"].transform("count")
     d["y"] = d["fwd"] - grp["fwd"].transform("mean")
+    if derivs_dir:
+        d = add_derivs(d, derivs_dir)
+    return d
+
+
+DERIV_FEATURES = ["funding", "funding_3d", "premium", "premium_24", "oi_chg_24", "oi_chg_72", "taker_24",
+                  "ls_ratio_z", "rank_funding", "rank_premium", "rank_oi_chg_24", "rank_taker_24"]
+
+
+def _read_any(path):
+    from pathlib import Path
+    p = Path(path)
+    return pd.read_parquet(p) if p.exists() and p.stat().st_size > 0 else None
+
+
+def add_derivs(d: pd.DataFrame, raw_dir) -> pd.DataFrame:
+    """Funding, futures premium over the index, open-interest change, taker buy share and the long/short
+    account ratio per coin and hour (Binance data via the Hugging Face mirror linxy/USDT-M_Perpetual_Futures,
+    files ``{SYM}_fundingRate``, ``{SYM}_premiumIndex_1h``, ``{SYM}_metrics``, ``{SYM}_1h``). Each value is
+    the latest known at the hour's close; coins or years without data get NaN (LightGBM handles it)."""
+    from pathlib import Path
+
+    from ..data.derivs import read_funding, read_metrics
+
+    raw = Path(raw_dir)
+    parts = []
+    for sym, g in d.groupby("symbol", sort=False):
+        hours = pd.DatetimeIndex(g["time"])
+        close_at = hours + pd.Timedelta(hours=1)
+        f = pd.DataFrame(index=g.index)
+        fr = _read_any(raw / f"{sym}_fundingRate.parquet")
+        if fr is not None:
+            fu = read_funding(raw / f"{sym}_fundingRate.parquet")
+            yearly = fu["funding_rate"] * (365 * 24 / fu.get("interval_hours", pd.Series(8.0, index=fu.index)).fillna(8))
+            f["funding"] = yearly.reindex(close_at, method="ffill").to_numpy()
+            f["funding_3d"] = yearly.rolling("3D").mean().reindex(close_at, method="ffill").to_numpy()
+        pi = _read_any(raw / f"{sym}_premiumIndex_1h.parquet")
+        if pi is not None:
+            t = pd.to_datetime(pi["open_time"], unit="ms", utc=True) if pd.api.types.is_numeric_dtype(pi["open_time"]) \
+                else pd.to_datetime(pi["open_time"], utc=True)
+            prem = pd.Series(pd.to_numeric(pi["close"], errors="coerce").to_numpy(), index=t).sort_index()
+            prem = prem[~prem.index.duplicated()]
+            f["premium"] = prem.reindex(hours).to_numpy()
+            f["premium_24"] = prem.rolling(24, min_periods=6).mean().reindex(hours).to_numpy()
+        if _read_any(raw / f"{sym}_metrics.parquet") is not None:
+            m = read_metrics(raw / f"{sym}_metrics.parquet")
+            if "open_interest_value" in m:
+                oi = m["open_interest_value"].resample("1h", label="left").last()
+                f["oi_chg_24"] = (oi / oi.shift(24) - 1).reindex(hours).to_numpy()
+                f["oi_chg_72"] = (oi / oi.shift(72) - 1).reindex(hours).to_numpy()
+            if "account_ratio" in m:
+                ls = m["account_ratio"].resample("1h", label="left").last()
+                f["ls_ratio_z"] = ((ls - ls.rolling(168, min_periods=24).mean())
+                                   / ls.rolling(168, min_periods=24).std()).reindex(hours).to_numpy()
+        kl = _read_any(raw / f"{sym}_1h.parquet")
+        if kl is not None and "taker_buy_quote_volume" in kl:
+            t = pd.to_datetime(kl["open_time"], unit="ms", utc=True) if pd.api.types.is_numeric_dtype(kl["open_time"]) \
+                else pd.to_datetime(kl["open_time"], utc=True)
+            tb = pd.Series(pd.to_numeric(kl["taker_buy_quote_volume"], errors="coerce").to_numpy(), index=t)
+            qv = pd.Series(pd.to_numeric(kl["quote_volume"], errors="coerce").to_numpy(), index=t)
+            tb, qv = tb[~tb.index.duplicated()].sort_index(), qv[~qv.index.duplicated()].sort_index()
+            f["taker_24"] = (tb.rolling(24, min_periods=6).sum() / qv.rolling(24, min_periods=6).sum()).reindex(hours).to_numpy()
+        parts.append(f)
+    extra = pd.concat(parts).reindex(d.index)
+    for c in DERIV_FEATURES:
+        if not c.startswith("rank_"):
+            d[c] = extra[c] if c in extra else np.nan
+    grp = d.groupby("time")
+    for c in ("funding", "premium", "oi_chg_24", "taker_24"):
+        d[f"rank_{c}"] = grp[c].rank(pct=True)
     return d
 
 
@@ -102,6 +176,9 @@ class Version:
     features: list = field(default_factory=lambda: list(FEATURES))
     params: dict = field(default_factory=dict)
     vol_target: float | None = None
+    rebalance: int | None = None        # hours between rebalances (default: = horizon)
+    seeds: tuple = ()                   # average LightGBM models trained with these seeds (default: one, ``seed``)
+    derivs: bool = False                # add the derivatives features
     smooth: int = 1                     # average each coin's predictions over this many rebalances
     band: float | None = None           # keep a holding while it stays within this top/bottom share
     min_coins: int = 8
@@ -113,17 +190,25 @@ LGBM_DEFAULTS = dict(objective="huber", alpha=1.0, learning_rate=0.03, num_leave
                      n_estimators=300, verbose=-1)
 
 
+def feature_list(v: "Version") -> list:
+    return list(v.features) + (DERIV_FEATURES if v.derivs else [])
+
+
 def _fit_predict(v: Version, train: pd.DataFrame, test: pd.DataFrame) -> np.ndarray:
-    X, Xt = train[v.features], test[v.features]
+    cols = feature_list(v)
+    X, Xt = train[cols], test[cols]
     y = train["y"]
     lo, hi = y.quantile([0.01, 0.99])
     y = y.clip(lo, hi)
     if v.model == "lgbm":
         import lightgbm as lgb
-        prm = {**LGBM_DEFAULTS, **v.params, "seed": v.seed}
-        rounds = prm.pop("n_estimators")
-        booster = lgb.train(prm, lgb.Dataset(X, label=y), num_boost_round=rounds)
-        return booster.predict(Xt)
+        preds = []
+        for sd in (v.seeds or (v.seed,)):
+            prm = {**LGBM_DEFAULTS, **v.params, "seed": sd}
+            rounds = prm.pop("n_estimators")
+            booster = lgb.train(prm, lgb.Dataset(X, label=y), num_boost_round=rounds)
+            preds.append(pd.Series(booster.predict(Xt)).rank(pct=True).to_numpy())
+        return np.mean(preds, axis=0)
     if v.model == "ridge":
         mu, sd = X.mean(), X.std().replace(0, 1)
         A = ((X - mu) / sd).fillna(0).to_numpy()
@@ -139,7 +224,8 @@ def _fit_predict(v: Version, train: pd.DataFrame, test: pd.DataFrame) -> np.ndar
 
 
 def walk_forward(d: pd.DataFrame, v: Version, start: str, end: str) -> pd.DataFrame:
-    """Out-of-sample predictions for [start, end) at rebalancing times (every ``horizon`` hours)."""
+    """Out-of-sample predictions for [start, end) at rebalancing times (every ``rebalance`` hours, aligned to
+    UTC midnight for intervals that divide a day, else to the epoch)."""
     d = d[d["n_coins"] >= v.min_coins]
     usable = d.dropna(subset=["r_168", "vol_168"])
     t0, t1 = pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC")
@@ -150,11 +236,14 @@ def walk_forward(d: pd.DataFrame, v: Version, start: str, end: str) -> pd.DataFr
     for a, b in zip(edges[:-1], edges[1:]):
         train = usable[(usable["time"] < a - pd.Timedelta(hours=v.horizon)) & usable["y"].notna()]
         test = usable[(usable["time"] >= a) & (usable["time"] < b)]
-        test = test[(test["time"].dt.hour % v.horizon == 0)]
+        reb = v.rebalance or v.horizon
+        hrs = (test["time"] - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(hours=1)
+        test = test[hrs % reb == 0]
         if test.empty or (v.model in ("lgbm", "ridge") and len(train) < 10_000):
             continue
         test = test.assign(pred=_fit_predict(v, train, test))
-        preds.append(test[["time", "symbol", "pred", "fwd", "y"]])
+        reb_col = f"fwd_r{v.rebalance or v.horizon}"
+        preds.append(test[["time", "symbol", "pred", "fwd", "y"]].assign(fwd_pnl=test[reb_col].to_numpy()))
     return pd.concat(preds, ignore_index=True) if preds else pd.DataFrame()
 
 
@@ -168,12 +257,12 @@ def information_coefficient(p: pd.DataFrame) -> pd.Series:
 def portfolio(p: pd.DataFrame, v: Version) -> pd.DataFrame:
     """Returns per rebalance (gross, costs, net) from the predictions."""
     rows, prev = [], pd.Series(dtype=float)
-    fund_per_period = 0.0001 * v.horizon / 8
+    fund_per_period = 0.0001 * (v.rebalance or v.horizon) / 8
     p = p.sort_values(["symbol", "time"]).copy()
     if v.smooth > 1:
         p["pred"] = p.groupby("symbol")["pred"].transform(lambda x: x.ewm(span=v.smooth, adjust=False).mean())
     held_long, held_short = set(), set()
-    for t, g in p.dropna(subset=["fwd"]).groupby("time"):
+    for t, g in p.dropna(subset=["fwd_pnl"]).groupby("time"):
         g = g.sort_values("pred")
         syms = list(g["symbol"])
         n = max(1, int(np.floor(len(g) * v.quantile)))
@@ -191,7 +280,7 @@ def portfolio(p: pd.DataFrame, v: Version) -> pd.DataFrame:
         else:
             w[top] = 0.5 / len(top)
             w[bottom] = -0.5 / len(bottom)
-        fwd = pd.Series(g["fwd"].to_numpy(), index=w.index)
+        fwd = pd.Series(g["fwd_pnl"].to_numpy(), index=w.index)
         gross = float((w * fwd).sum())
         allsym = w.index.union(prev.index)
         dw = (w.reindex(allsym, fill_value=0) - prev.reindex(allsym, fill_value=0)).abs()
@@ -202,7 +291,7 @@ def portfolio(p: pd.DataFrame, v: Version) -> pd.DataFrame:
         prev = prev / max(1e-12, prev.abs().sum()) * w.abs().sum()
     r = pd.DataFrame(rows).set_index("time")
     if v.vol_target and len(r):
-        per_year = DAYS * 24 / v.horizon
+        per_year = DAYS * 24 / (v.rebalance or v.horizon)
         daily = r["net"]
         realised = daily.rolling(int(per_year / 12), min_periods=20).std().shift(1) * np.sqrt(per_year)
         scale = (v.vol_target / realised).clip(upper=2.0).fillna(1.0)

@@ -91,6 +91,7 @@ def main() -> None:
     p.add_argument("--symbols-file", type=Path, required=True)
     p.add_argument("--hf-dir")
     p.add_argument("--version")
+    p.add_argument("--derivs-dir", help="folder of derivatives files from linxy/USDT-M_Perpetual_Futures")
     p.add_argument("--only", help="run only versions whose name contains this text")
     p.add_argument("--exact", action="store_true", help="--only must match the whole name")
     p.add_argument("--pick", help="test: the version to test")
@@ -129,17 +130,24 @@ def main() -> None:
           f"({panel['time'].min():%Y-%m-%d} to {panel['time'].max():%Y-%m-%d}), {time.time() - t0:.0f}s")
     feats = {}
     rows = []
+    rebs = {}
+    for v in versions:
+        rebs.setdefault((v.horizon, v.derivs), set()).add(v.rebalance or v.horizon)
     for v in versions:
         t1 = time.time()
-        if v.horizon not in feats:
-            feats[v.horizon] = build_features(panel, v.horizon)
-        pr = walk_forward(feats[v.horizon], v, start, end)
+        key = (v.horizon, v.derivs)
+        if key not in feats:
+            if v.derivs and not args.derivs_dir:
+                raise SystemExit(f"{v.name} needs --derivs-dir")
+            feats[key] = build_features(panel, v.horizon, sorted(rebs[key]),
+                                        derivs_dir=args.derivs_dir if v.derivs else None)
+        pr = walk_forward(feats[key], v, start, end)
         if pr.empty:
             print(f"- {v.name}: no predictions")
             continue
         ic = information_coefficient(pr)
         r = portfolio(pr, v)
-        ev = evaluate(r, ic, v.horizon)
+        ev = evaluate(r, ic, v.rebalance or v.horizon)
         rows.append({"version": v.name, **ev})
         print(f"- {v.name}: IC {ev['ic']:+.4f} (t {ev['ic_t']:.1f}), {ev['cagr']:+.1%}/yr, Sharpe {ev['sharpe']:.2f}, "
               f"net {ev['net_bps']:+.1f} bps per rebalance ({time.time() - t1:.0f}s)", flush=True)
