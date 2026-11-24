@@ -59,7 +59,7 @@ def filtered(coin_daily: pd.DataFrame, preds: pd.DataFrame, keep: float = 0.5, c
     p = p.groupby(level=0).last()
     rank = p.rank(axis=1, pct=True)
     # a prediction stamped at hour T uses that hour's close (T + 1h): apply it from the next day on
-    ok = (rank >= 1 - keep).astype(float).shift(1, freq="D").reindex(coin_daily.index, method="ffill")
+    ok = (rank > 1 - keep).astype(float).shift(1, freq="D").reindex(coin_daily.index, method="ffill")
     ok = ok.reindex(columns=coin_daily.columns).fillna(0.0).astype(bool)
     active = coin_daily.notna()
     n = active.sum(axis=1).replace(0, np.nan)
