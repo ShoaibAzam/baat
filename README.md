@@ -1035,6 +1035,16 @@ settings and windows (best pick 1.28 in one window, 0.11 in the other).
 Next: richer data (funding, open interest, flow), seed ensembles,
 cost-aware trading.
 
+**ML + trend combination (2022-2024, out-of-sample ML):** a LightGBM ranking
+model with derivatives features (funding, premium, open interest, flow),
+long-short across 33 coins, combined by risk parity with the EMA 150 trend
+system on the 5 most traded coins: +26%/yr, Sharpe 1.46, worst drawdown -21%,
+every year positive; with a 20% carry sleeve +22%/yr, Sharpe 1.52, -17%. The
+two parts correlate -0.06. It passes cross-validation (28/28 splits
+positive), beats random-ranking books (p 0.02) and has a 99.6% probability of
+a positive true Sharpe, but fails the deflated Sharpe (31 trials), PBO (0.33)
+and monthly breadth (53%), so it has not been tested on 2025-26 yet.
+
 **Costs** (researched 2026-11): exchange fees about 0.02% maker / 0.05%
 taker on the big exchanges; slippage 0.01-0.02% on majors, more on small
 coins; funding about 11%/yr of position size at the 0.01%/8h baseline,

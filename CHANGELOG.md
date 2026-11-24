@@ -11,12 +11,53 @@ Tags used below:
 
 ## Next up
 
-1. H6: trend on the market leaders chosen by rule (top 5 by volume): explore on
-   research coins, gate "EMA 150, top 5 by volume", test once on vault A (2017-2019)
-2. Then the combination: trend on leaders + carry on idle cash, against GOALS.md
-3. Goal 2: liquidation-flush study on 1m-5m (order-flow scalping ruled out by costs)
-3. Paper-trading runner (another machine) for the execution check
-4. Still open: per-family entry studies, 5m check, Hyperliquid liquidations
+1. Decide on the ML + trend combination: it narrowly fails the gate
+   (deflated Sharpe, PBO 0.33, months 53%) with probabilistic Sharpe 0.996;
+   options: one test on research-2025 as a recorded override, or forward
+   paper trading
+2. Paper-trading runner (another machine) for whichever combination is chosen
+3. Still open: Hyperliquid liquidations, cross-market (stocks) check
+
+---
+
+## 2026-11-24: ML round 4 + combination with trend: strongest result so far, narrowly fails the gate
+
+**Round 4** (8 versions, both out-of-sample windows, selection rule fixed before
+running: highest lower-of-two Sharpe). New: derivatives features (funding,
+futures premium, open-interest change, taker buy share, long/short ratio from
+the Hugging Face mirror of Binance data), seed averaging, rebalancing separate
+from the target horizon, training on every 4th hour. Picked: **"R4 lgbm 24h
+band40 derivs"**: Sharpe 1.04 (2023-07 to 2024-12) and 0.81 (2022-01 to
+2023-06), IC +0.035 / +0.049. Only 24h-target daily versions made money;
+mismatched horizons lost (4h target held 24h: IC +0.054 but Sharpe -1.07).
+
+**ML gate** (2022-2024): PBO 0.17 pass, CPCV median 0.82 (75% positive) pass,
+random-ranking permutation p 0.02 pass; deflated Sharpe 0.015 fail (27
+learned versions, luck benchmark 2.19; probabilistic Sharpe vs 0 0.945),
+neighbours 65% fail, months positive 58% fail.
+
+**Combination** (`baat.experiments.combine`, `scripts/combo_eval.py`; rule set
+before running: risk parity of the ML book and the trend system on the top 5
+coins by volume, monthly). Trend and ML correlate -0.06. 2022-2024:
+
+| | per year | Sharpe | worst | bad-luck 10y | 2022 / 2023 / 2024 |
+|---|---|---|---|---|---|
+| trend top 5 | +21.5% | 1.04 | -16% | -42% | -13% / +61% / +29% |
+| ML book | +27.5% | 0.93 | -31% | -67% | +36% / 0% / +52% |
+| **combination (risk parity)** | **+26.4%** | **1.46** | **-21%** | **-33%** | +2% / +39% / +42% |
+| + 20% carry sleeve | +21.8% | 1.52 | -17% | -26% | +2% / +31% / +35% |
+| trend filtered by ML | +4.5% | 0.50 | -14% | -36% | |
+
+**Combination gate** (`scripts/combo_gate.py`): CPCV median 1.19, positive in
+28/28 splits, pass; permutation (ML book replaced by random rankings: median
+-0.33, best 0.25) p 0.02 pass; neighbours (equal shares 1.39, with carry 1.52)
+pass; **probabilistic Sharpe vs 0: 0.996**. Fails: deflated Sharpe 0.07 (31
+trials, luck benchmark 2.27, inflated by structurally different versions such
+as 4h rebalancing that pay heavy costs), PBO 0.33 (needs 0.30), months
+positive 53% (needs 60%; every year positive). Caveat: the trend component's
+EMA 150 was chosen on data that includes 2022-2024.
+
+Test period 2025-01 to 2026-06 (research-2025) not used: gate not passed.
 
 ---
 
