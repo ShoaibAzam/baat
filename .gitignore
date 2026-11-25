@@ -56,3 +56,7 @@ data/cache/
 # Generated outputs
 output/
 .pytest_cache/
+
+# Wickline (viz branch) keeps its server code in wickline/lib/
+!wickline/lib/
+!wickline/build/
