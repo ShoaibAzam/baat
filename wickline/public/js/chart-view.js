@@ -8,6 +8,7 @@ import { tfIdOf } from './timeframes.js';
 import { INDICATORS, PALETTE, UP, DOWN, defaultParams, indicatorLabel, optionLabel, heikinAshi, heikinAshiAt } from './indicators.js';
 import { DrawingLayer, DRAW_COLORS } from './drawings.js';
 import { BandFill, Countdown, TradeLines } from './primitives.js';
+import { BaatOverlay } from './baat.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
 import { LIMITS, coerceParams, safeColor } from './script-sanitize.js';
@@ -577,6 +578,7 @@ export class ChartView {
     }
     this.main.attachPrimitive(this.drawings);
     this.main.attachPrimitive(this.countdown);
+    if (this.baat) this.baat.attach(this.main);
     c.panes()[0]?.setPreserveEmptyPane(true);
     this.applyScaleMode();
     this.applyAlertLines();
@@ -1064,7 +1066,17 @@ export class ChartView {
     });
   }
 
+  /** baat bundles (symbol BAAT:<name>): keep the overlay that draws them in step with the feed. */
+  syncBaat(feed) {
+    const bundle = feed?.bundle || null;
+    if (this.baat && this.baat.bundle !== bundle) { this.baat.detach(); this.baat = null; }
+    if (bundle && !this.baat) this.baat = new BaatOverlay(this, bundle);
+    window.dispatchEvent(new CustomEvent('baat:bundle', { detail: { view: this } }));
+  }
+
   destroy() {
+    this.baat?.detach();
+    this.baat = null;
     this.destroyed = true;
     clearInterval(this.replay?.timer);
     VIEWS.delete(this);
@@ -1219,6 +1231,7 @@ export class ChartView {
       if (this.state.chartType === 'baseline') this.main.applyOptions({ baseValue: { type: 'price', price: this.baselinePrice() } });
       if (this.state.chartType === 'columns') this.main.applyOptions({ base: this.columnsBase() });
       this.drawings.setContext(this.state.symbol, tf.sec);
+      this.syncBaat(f);
       this.renderAll(true);
       this.updateTitle();
       this.applyAlertLines();
@@ -1303,6 +1316,7 @@ export class ChartView {
     this.updateLegend(this.lastCrosshair);
     this.applyPaperMarkers();
     this.updateQuickTrade();
+    this.baat?.render();
   }
 
   /**

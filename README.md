@@ -8,6 +8,17 @@ detection and charts. Signals, backtesting and execution are the next stages.
 
 Goals and the bar every strategy is judged against: [GOALS.md](GOALS.md).
 
+## Visual checking in Wickline (viz branch)
+
+`wickline/` holds a copy of Wickline, a TradingView-style charting app (MIT,
+see `wickline/UPSTREAM.md`), wired to baat: export a run with
+`scripts/wickline_export.py`, start `npm start` in `wickline/`, and open it from
+the **baat** panel. Patterns (geometry, stop, target), backtest trades, raw
+signals, confluence zones and indicator lines are drawn on real charts at any
+timeframe; patterns can be labelled Good / Bad / Unsure (saved to
+`experiments/labels/wickline/`), and new runs started from the panel. Details:
+`wickline/BAAT.md`.
+
 ## Setup
 
 ```bash

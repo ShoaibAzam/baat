@@ -20,6 +20,28 @@ Tags used below:
 
 ---
 
+## 2026-11-25: viz branch: Wickline charting app wired to baat
+
+- Imported Wickline 0.1.10 (MIT, upstream commit 25675b8) into `wickline/`,
+  unmodified in its first commit. Security review: no install hooks, one runtime
+  dependency (undici), no obfuscated code outside the vendored TradingView
+  Lightweight Charts (identical to the official v5.3.0 npm release), user scripts
+  sandboxed in a worker, outbound hosts only public market data / news / GitHub,
+  hardened Electron settings, least-privilege CI. Nothing malicious found.
+- `baat.viz.wickline` + `scripts/wickline_export.py`: bundles (candles per
+  timeframe, pattern geometry with gallery-compatible card ids, backtest trades,
+  raw signals, confluence zones, indicator lines, metrics, equity).
+- Wickline side (`wickline/lib/baat.mjs`, `wickline/public/js/baat.js`): a `BAAT:`
+  data source (any timeframe, aggregated from finer candles when needed), an
+  overlay drawing patterns / trades / signals / zones / lines, and a baat panel
+  (bundle list, layer toggles, backtest summary, pattern and trade lists with
+  click-to-jump, Good / Bad / Unsure labels with G/B/U and N/P keys saved to
+  `experiments/labels/wickline/`, and a form to run baat's exporter). Local-only,
+  no-CORS endpoints; writes need same-origin JSON; run arguments whitelisted,
+  no shell. Wickline's own test suite still passes; new tests on both sides.
+
+---
+
 ## 2026-11-24: H7 (ML + trend combination) failed on 2025-26
 
 Owner-approved override of the narrow gate fail; one run on research-2025

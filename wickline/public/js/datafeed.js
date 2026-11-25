@@ -13,6 +13,7 @@ import { store } from './util.js';
 import { t } from './i18n.js';
 import { tfById, basePlan, aggregateUtc, groupBars, utcBucket, sessionStart } from './timeframes.js';
 import { EXCHANGE_SOURCES, isExchangeSource, ExchangeFeed, exchangeMarket, exchangeList, streamExchangeQuotes } from './crypto-exchanges.js';
+import { BaatFeed } from './baat.js';
 
 // Any timeframe works (see timeframes.js); these are the ones the app has always had.
 export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '1D', '1W', '1M'].map(tfById);
@@ -24,6 +25,7 @@ export const SOURCES = {
   COINBASE: { name: 'Coinbase', crypto: true },
   ...EXCHANGE_SOURCES,
   YAHOO: { name: 'Yahoo Finance', crypto: false },
+  BAAT: { name: 'baat', crypto: true },   // bundles exported by baat (baat.js)
 };
 
 export function parseSymbol(full) {
@@ -632,6 +634,7 @@ export function createFeed(symbol, tf) {
   const { source, ticker } = parseSymbol(symbol);
   if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceFeed(source, ticker, tf);
   if (source === 'COINBASE') return new CoinbaseFeed(ticker, tf);
+  if (source === 'BAAT') return new BaatFeed(ticker, tf);
   if (isExchangeSource(source)) return new ExchangeFeed(source, ticker, tf);
   return new YahooFeed(ticker, tf);
 }

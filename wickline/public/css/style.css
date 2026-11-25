@@ -1129,3 +1129,25 @@ body.popout .hide-popout { display: none; }
 .hm-tip-grid b { text-align: right; color: var(--text-strong); font-variant-numeric: tabular-nums; font-weight: 600; }
 .hm-tip-grid b.up { color: var(--up); }
 .hm-tip-grid b.down { color: var(--down); }
+
+/* baat integration (js/baat.js) */
+.baat-panel { overflow: auto; font-size: 12.5px; }
+.baat-block { padding: 8px 10px; border-bottom: 1px solid var(--border, #2a2e39); }
+.baat-block summary { cursor: pointer; font-weight: 600; }
+.baat-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.baat-line select { flex: 1; min-width: 0; }
+.baat-layers label { margin-right: 6px; white-space: nowrap; }
+.baat-small { font-size: 11px; margin-top: 3px; word-break: break-all; }
+.baat-title { font-weight: 600; margin-bottom: 2px; }
+.baat-metrics { width: 100%; border-collapse: collapse; margin: 6px 0 2px; }
+.baat-metrics td { padding: 2px 0; } .baat-metrics td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.baat-row { padding: 4px 2px; border-bottom: 1px solid var(--border, #2a2e39); cursor: pointer; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.baat-row:hover, .baat-row.sel { background: rgba(41, 98, 255, 0.15); }
+.baat-row .pos, .baat-panel .pos { color: #26a69a; } .baat-row .neg, .baat-panel .neg { color: #ef5350; }
+.baat-lab { margin-left: auto; display: flex; gap: 3px; }
+.baat-lab button { border: 1px solid var(--border, #2a2e39); background: transparent; color: inherit; border-radius: 3px; width: 22px; height: 20px; cursor: pointer; font-size: 11px; padding: 0; }
+.baat-lab button.on.good { background: #26a69a; color: #fff; } .baat-lab button.on.bad { background: #ef5350; color: #fff; } .baat-lab button.on.unsure { background: #f0b90b; color: #000; }
+.baat-form { display: grid; gap: 5px; margin-top: 6px; }
+.baat-form label { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 6px; }
+.baat-form label:has(input[type=checkbox]) { display: flex; }
+.baat-form input:not([type=checkbox]), .baat-form select { min-width: 0; width: 100%; }

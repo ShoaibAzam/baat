@@ -35,6 +35,7 @@ import { NewsPanel } from './news.js';
 import { TradingPanel } from './trading.js';
 import { HeatmapPanel, groupName as sectorName } from './heatmap.js';
 import { OptionsPanel } from './options.js';
+import { initBaatPanel } from './baat.js';
 import { $, esc, store, formatNumber, smartDecimals, fixed } from './util.js';
 import { t, lang, locale, applyI18n, LANGUAGES, savedLang, setLang } from './i18n.js';
 import {
@@ -539,7 +540,7 @@ function syncHeader() {
   $('#rp-btn').classList.toggle('on', !!(v.replay || v.replayPick));
   $('#rp-btn').title = v.replay || v.replayPick ? t('app.hdr.rpExit') : t('app.hdr.rpTip');
   const src = SOURCES[v.source];
-  $('#source').textContent = src?.crypto
+  $('#source').textContent = src?.name === 'baat' ? 'baat · saved bundle (not live)' : src?.crypto
     ? t('app.src.crypto', { name: src.name })
     : modeNow === 'static'
       ? t('app.src.static')
@@ -1434,6 +1435,7 @@ renderToolbar();
 setWatchlist(watchSymbols);
 renderAlerts();
 applyLayout(ws.layout);
+initBaatPanel({ root: $('#baat-panel'), getView: () => activeView }); // baat integration (baat.js)
 dataMode().then((mode) => {
   modeNow = mode;
   document.body.dataset.mode = mode;

@@ -5,6 +5,7 @@
 // Needs Node.js 22+ (built-in fetch and WebSocket) and nothing else, unless it goes through a proxy:
 // set WICKLINE_PROXY (or HTTPS_PROXY / ALL_PROXY), which uses the undici package (npm install).
 
+import { handleBaat } from './lib/baat.mjs';
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -1062,6 +1063,7 @@ async function handleRequest(req, res) {
 async function routeRequest(req, res) {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+  if (url.pathname.startsWith('/api/baat/')) return handleBaat(url, req, res); // baat integration (lib/baat.mjs)
   if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
   if (url.pathname.startsWith('/api/')) return handleApi(url, req, res);
 

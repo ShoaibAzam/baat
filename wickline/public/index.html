@@ -236,6 +236,7 @@
       <button data-tab="watchlist" class="on" role="tab" data-i18n="app.side.watchlist">Watchlist</button>
       <button data-tab="markets" role="tab" data-i18n="app.side.markets">Markets</button>
       <button data-tab="alerts" role="tab" data-i18n="app.side.alerts">Alerts <span id="alert-count" class="badge" hidden></span></button>
+      <button data-tab="baat" role="tab" title="baat: patterns, strategies and backtests">baat</button>
     </div>
     <section class="side-panel" data-panel="watchlist">
       <div class="wl-head">
@@ -283,6 +284,47 @@
         </div>
       </div>
       <div id="al-rows" class="al-rows"></div>
+    </section>
+    <section class="side-panel baat-panel" data-panel="baat" id="baat-panel" hidden>
+      <div class="baat-block">
+        <div class="baat-line">
+          <select id="baat-bundle" class="select" aria-label="baat bundle"></select>
+          <button id="baat-open" class="tb-btn">Open</button>
+          <button id="baat-refresh" class="tb-btn icon" title="Refresh the list" aria-label="Refresh">↻</button>
+        </div>
+        <div id="baat-dir" class="muted baat-small"></div>
+        <div id="baat-msg" class="baat-small neg"></div>
+        <div class="baat-line baat-layers">
+          <label><input type="checkbox" data-layer="patterns"> patterns</label>
+          <label><input type="checkbox" data-layer="trades"> trades</label>
+          <label><input type="checkbox" data-layer="signals"> signals</label>
+          <label><input type="checkbox" data-layer="zones"> zones</label>
+          <label><input type="checkbox" data-layer="indicators"> lines</label>
+        </div>
+      </div>
+      <div id="baat-info" class="baat-block"></div>
+      <details open class="baat-block"><summary>Patterns <span class="muted baat-small">click to jump · G/B/U label · N/P next/previous</span></summary><div id="baat-patterns"></div></details>
+      <details class="baat-block"><summary>Trades</summary><div id="baat-trades"></div></details>
+      <details class="baat-block"><summary>Run baat</summary>
+        <div class="baat-form">
+          <label><input type="checkbox" id="baat-po"> patterns only</label>
+          <label>Strategy <select id="baat-strategy" class="select"></select></label>
+          <label>Settings <input id="baat-params" placeholder="system=ema150 min_categories=3"></label>
+          <label>Risk <select id="baat-risk" class="select"></select></label>
+          <label>Symbol <input id="baat-symbol" value="BTCUSDT"></label>
+          <label>Timeframe <select id="baat-tf" class="select"></select></label>
+          <label>Data set <input id="baat-version" placeholder="v1, v3, …"></label>
+          <label>Split <input id="baat-split" placeholder="all"></label>
+          <label>From <input id="baat-start" type="date"></label>
+          <label>To <input id="baat-end" type="date"></label>
+          <label>Pattern tf <select id="baat-ptf" class="select"></select></label>
+          <label>Patterns <input id="baat-pats" placeholder="all, or e.g. double top,flag"></label>
+          <label>EMAs <input id="baat-ema" placeholder="50,150"></label>
+          <label><input type="checkbox" id="baat-zones"> confluence zones</label>
+          <button id="baat-run" class="tb-btn">Run</button>
+          <div id="baat-run-msg" class="muted baat-small"></div>
+        </div>
+      </details>
     </section>
   </aside>
 
