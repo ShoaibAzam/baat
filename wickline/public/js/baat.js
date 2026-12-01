@@ -16,7 +16,7 @@ import { apiUrl } from './env.js';
 import { esc, store } from './util.js';
 
 const BAAT_TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '2h': 7200, '4h': 14400, '1d': 86400 };
-const LAYERS = { patterns: true, trades: true, signals: false, zones: true, indicators: true };
+const LAYERS = { patterns: true, solo: true, trades: true, signals: false, zones: true, indicators: true };
 const UPC = '#26a69a', DNC = '#ef5350';
 const LABEL_COLOR = { good: '#26a69a', bad: '#ef5350', unsure: '#f0b90b' };
 
@@ -136,9 +136,10 @@ class BaatShapes {
         const a = o.pos(p.start), b = o.pos(p.signal);
         if (b < range.from - 50 || a > range.to + 50) continue;
         const sel = state.selected === p.id;
+        if (state.selected && !sel && o.layers.solo) continue; // "only selected": hide the others
         const label = state.labels[p.card];
         const col = label ? LABEL_COLOR[label] : (p.dir > 0 ? UPC : DNC);
-        ctx.globalAlpha = sel || !state.selected ? 1 : 0.55;
+        ctx.globalAlpha = sel || !state.selected ? 1 : 0.2;
         ctx.strokeStyle = col;
         ctx.fillStyle = col;
         ctx.lineWidth = sel ? 2.5 : 1.5;
@@ -398,6 +399,13 @@ export function initBaatPanel({ root, getView }) {
     root.querySelectorAll('[data-layer]').forEach((c) => { c.checked = !!L[c.dataset.layer]; });
   }
 
+  function deselect() {
+    if (!state.selected) return;
+    root.querySelector(`[data-p="${state.selected}"]`)?.classList.remove('sel');
+    state.selected = null;
+    emit();
+  }
+
   function select(id) {
     const o = currentOverlay();
     const p = o?.bundle.patterns?.find((q) => q.id === id);
@@ -472,7 +480,7 @@ export function initBaatPanel({ root, getView }) {
       e.stopPropagation();
       return;
     }
-    if (prow) return select(prow.dataset.p);
+    if (prow) return prow.dataset.p === state.selected ? deselect() : select(prow.dataset.p);
     const trow = e.target.closest('[data-t]');
     if (trow) {
       const o = currentOverlay();
@@ -490,7 +498,7 @@ export function initBaatPanel({ root, getView }) {
     const o = currentOverlay();
     const p = o?.bundle.patterns?.find((q) => q.id === state.selected);
     const k = e.key.toLowerCase();
-    if (k === 'n') { step(1); e.preventDefault(); } else if (k === 'p') { step(-1); e.preventDefault(); } else if (p && 'gbu'.includes(k) && k) {
+    if (k === 'escape') { deselect(); } else if (k === 'n') { step(1); e.preventDefault(); } else if (k === 'p') { step(-1); e.preventDefault(); } else if (p && 'gbu'.includes(k) && k) {
       label(p.card, { g: 'good', b: 'bad', u: 'unsure' }[k]);
       e.preventDefault();
     }

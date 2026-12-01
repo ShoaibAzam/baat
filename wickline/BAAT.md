@@ -34,7 +34,8 @@ backtests can be checked visually on real charts, and patterns labelled.
 - **Patterns**: lines, curves (cup and handle), key points, the neckline, the stop
   (red, dashed) and target (green, dashed), and the name at the signal. Patterns
   from a 4h scan sit at the right place on a 15m or 1D chart too. Click one in the
-  list to jump to it and highlight it; the others fade.
+  list to jump to it; the others are hidden (untick **only selected** to see them faded
+  instead). Click it again, or press Esc, to show all patterns.
 - **Trades** of the backtest: entry arrows, exit dots with reason and R, and a dashed
   line from entry to exit (green win, red loss). Click a trade in the list to jump.
 - **Signals** (off by default): every raw entry signal of the strategy, before the
@@ -46,6 +47,16 @@ backtests can be checked visually on real charts, and patterns labelled.
 
 Everything else in Wickline works on top: its 100 indicators, drawing tools,
 multi-chart layouts, bar replay.
+
+## Other coins
+
+A bundle holds one coin. Export with `--symbol` and a data set that has that coin
+(`v1` has only BTCUSDT; the files in `data/reference/<set>/` show what each set holds):
+
+    python scripts/wickline_export.py --patterns-only --pattern all --pattern-tf 4h --symbol ETHUSDT --version v4 --start 2025-03-01 --end 2025-06-01
+
+or fill in **Symbol** and **Data set** in the **Run baat** section. Each coin is its own
+bundle in the list.
 
 ## Labelling patterns
 
