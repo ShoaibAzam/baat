@@ -51,9 +51,13 @@ multi-chart layouts, bar replay.
 ## Other coins
 
 A bundle holds one coin. Export with `--symbol` and a data set that has that coin
-(`v1` has only BTCUSDT; the files in `data/reference/<set>/` show what each set holds):
+(`v1` has only BTCUSDT; `v3` has the 33 research coins in `experiments/universes/research_v3.txt`):
 
-    python scripts/wickline_export.py --patterns-only --pattern all --pattern-tf 4h --symbol ETHUSDT --version v4 --start 2025-03-01 --end 2025-06-01
+    python scripts/wickline_export.py --patterns-only --pattern all --pattern-tf 4h --symbol ETHUSDT --version v3 --start 2024-03-01 --end 2024-06-01
+
+Stay on research data: `v4`, `vaultA` and `vaultB*` are sealed test sets (baat refuses
+to load them outside a test), and the research coins from 2025-01 on are the
+`research-2025` test set, so keep chart windows before 2025.
 
 or fill in **Symbol** and **Data set** in the **Run baat** section. Each coin is its own
 bundle in the list.
