@@ -90,7 +90,12 @@ def main() -> None:
     hi = pd.Timestamp(args.end, tz="UTC") if args.end else None
 
     def window(d: pd.DataFrame) -> pd.DataFrame:
-        return d[((d.index >= lo) if lo is not None else True) & ((d.index < hi) if hi is not None else True)]
+        keep = pd.Series(True, index=d.index)
+        if lo is not None:
+            keep &= d.index >= lo
+        if hi is not None:
+            keep &= d.index < hi
+        return d[keep.to_numpy()]
 
     def load(tf):
         return load_ohlcv(args.symbol, tf, version=args.version, split=split)
@@ -114,8 +119,12 @@ def main() -> None:
         metrics, equity = res.metrics, res.equity
         trades = res.trades
         if lo is not None or hi is not None:
-            trades = trades[((trades["entry_time"] >= lo) if lo is not None else True)
-                            & ((trades["entry_time"] < hi) if hi is not None else True)].reset_index(drop=True)
+            keep = pd.Series(True, index=trades.index)
+            if lo is not None:
+                keep &= trades["entry_time"] >= lo
+            if hi is not None:
+                keep &= trades["entry_time"] < hi
+            trades = trades[keep].reset_index(drop=True)
             equity = window(equity.to_frame("e"))["e"]
         sig = strat.signals(df, FeatureCache(df, symbol=args.symbol)) if isinstance(strat, RuleStrategy) else strat.signals(df)
         signals = window(sig)

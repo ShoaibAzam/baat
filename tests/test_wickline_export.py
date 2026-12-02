@@ -30,3 +30,17 @@ def test_bundle_has_bars_patterns_trades_and_is_valid_json(tmp_path):
 def test_bundle_names_are_restricted(tmp_path):
     with pytest.raises(ValueError):
         export_bundle("../evil", {"1h": make_candles(n=10, freq="1h")}, tmp_path)
+
+
+def test_script_runs_without_a_date_window(tmp_path):
+    """No --start/--end exports the whole split (this used to crash)."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "wickline_export.py"
+    r = subprocess.run([sys.executable, str(script), "--strategy", "donchian_breakout", "--tf", "4h",
+                        "--tfs", "1d,4h", "--name", "nowindow", "--out", str(tmp_path)],
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr[-500:]
+    b = json.loads((tmp_path / "nowindow.json").read_text(encoding="utf-8"))
+    assert b["bars"]["4h"] and b["metrics"]
